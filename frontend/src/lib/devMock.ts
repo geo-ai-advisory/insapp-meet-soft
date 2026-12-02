@@ -361,6 +361,31 @@ export function installDevTauriMock() {
     api_set_meeting_type: (args: any) => { const m = findMeeting(args?.meetingId); if (m) m.meeting_type = args.meetingType; return null; },
     get_meeting_type: () => 'internal',
     api_delete_meeting: (args: any) => { demo = demo.filter((m) => m.id !== args?.meetingId); return null; },
+    // «Исправить везде» (19.11.2026): как движок - слово целиком, без учёта регистра, в репликах и резюме; падежи
+    // демо не подбирает (движок делает это моделью). Ответ через ~1,5 с, затем события, как у движка.
+    meeting_fix_term: async (args: any) => {
+      const m = findMeeting(args?.meetingId);
+      const wrong = String(args?.wrong || '').trim();
+      const right = String(args?.right || '').trim();
+      if (!m || !wrong || !right) throw 'Впишите, что исправить и как правильно';
+      const src = `(?<![\\p{L}\\p{N}])${wrong.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`;
+      const has = (t: string) => new RegExp(src, 'iu').test(t);
+      const fix = (t: string) => t.replace(new RegExp(src, 'giu'), right);
+      let fixed = 0;
+      m.lines = m.lines.map((l) => {
+        if (!l.text || !has(l.text)) return l;
+        fixed += 1;
+        return { ...l, orig: l.orig ?? l.text, text: fix(l.text) };
+      });
+      const summaryFixed = !!m.summary && has(m.summary);
+      if (summaryFixed) m.summary = fix(m.summary as string);
+      await new Promise((r) => setTimeout(r, 1500));
+      setTimeout(() => {
+        if (fixed > 0) devEmit('transcript-polished', { meeting_id: m.id, changed: fixed });
+        if (summaryFixed) devEmit('ai-summary-saved', m.id);
+      }, 0);
+      return { found: fixed, fixed, summary_fixed: summaryFixed };
+    },
     api_get_speaker_names: (args: any) => ({ ...(findMeeting(args?.meetingId)?.names || {}) }),
     api_set_speaker_name: (args: any) => {
       const m = findMeeting(args?.meetingId);

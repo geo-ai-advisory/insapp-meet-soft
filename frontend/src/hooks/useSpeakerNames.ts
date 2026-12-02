@@ -159,11 +159,21 @@ export function useSpeakerNames(meetingId?: string, enabled: boolean = true): Sp
       return;
     }
     let alive = true;
-    import('@tauri-apps/api/core')
+    const load = () => import('@tauri-apps/api/core')
       .then(({ invoke }) => invoke<Record<string, string>>('api_get_speaker_names', { meetingId }))
       .then((n) => { if (alive && n) setNames(n); })
       .catch(() => { /* имён ещё нет - показываем автоподписи */ });
-    return () => { alive = false; };
+    load();
+    // Собеседников без имени приложение подписывает по разговору («Иван, когда созвонимся?») перед резюме -
+    // открытая встреча перечитывает имена (19.11.2026).
+    let unlisten: (() => void) | undefined;
+    import('@tauri-apps/api/event')
+      .then(({ listen }) => listen<{ meeting_id: string }>('speaker-names-updated', (event) => {
+        if (event.payload?.meeting_id === meetingId) load();
+      }))
+      .then((fn) => { if (alive) unlisten = fn; else fn(); })
+      .catch(() => { /* dev-браузер без движка */ });
+    return () => { alive = false; if (unlisten) unlisten(); };
   }, [meetingId, enabled]);
 
   // Голоса коллег: во время записи приложение раз в 10 с узнаёт собеседников по голосам из

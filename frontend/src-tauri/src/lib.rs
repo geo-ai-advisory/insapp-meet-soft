@@ -50,6 +50,7 @@ pub mod pty_terminal;
 pub mod pty_terminal_commands;
 pub mod system_notify;
 pub mod meeting_popup;
+pub mod meeting_glossary;
 pub mod recording_indicator;
 pub mod ollama;
 pub mod onboarding;
@@ -701,6 +702,7 @@ pub fn run() {
             pty_terminal_commands::ai_summary_status,
             pty_terminal_commands::ai_summary_set_auto,
             pty_terminal_commands::ai_summary_generate,
+            meeting_glossary::meeting_fix_term,
             pty_terminal_commands::ai_summary_jobs,
             api::api_save_transcript,
             api::open_meeting_folder,

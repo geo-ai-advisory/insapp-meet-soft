@@ -1173,6 +1173,37 @@ async fn meeting_title(pool: &SqlitePool, meeting_id: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Словарь встречи будущим значением, которое можно ждать из нескольких мест (вычитка и сверка резюме) -
+/// собирается один раз.
+pub(crate) type GlossaryFuture = futures_util::future::Shared<
+    futures_util::future::BoxFuture<'static, crate::meeting_glossary::MeetingGlossary>,
+>;
+
+pub(crate) fn glossary_future(pool: &SqlitePool, meeting_id: &str, settings: &AiSummarySettings) -> GlossaryFuture {
+    use futures_util::FutureExt;
+    let (pool, mid, settings) = (pool.clone(), meeting_id.to_string(), settings.clone());
+    let fut = async move { crate::meeting_glossary::prepare(&pool, &mid, &settings).await }.boxed().shared();
+    // Shared сам по себе ленивый - запускаем сразу, чтобы словарь собирался параллельно с резюме.
+    tauri::async_runtime::spawn(fut.clone());
+    fut
+}
+
+/// Подписать собеседников, которых резюме узнало по разговору (meeting_glossary::apply_speakers). Открытый экран
+/// встречи узнаёт об этом событием "speaker-names-updated" и перечитывает имена. Возвращает число подписанных.
+async fn name_speakers<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    pool: &SqlitePool,
+    meeting_id: &str,
+    speakers: Vec<crate::meeting_glossary::SpeakerGuess>,
+) -> usize {
+    let g = crate::meeting_glossary::MeetingGlossary { terms: Vec::new(), speakers };
+    let named = crate::meeting_glossary::apply_speakers(pool, meeting_id, &g).await;
+    if named > 0 {
+        let _ = app.emit("speaker-names-updated", serde_json::json!({ "meeting_id": meeting_id }));
+    }
+    named
+}
+
 /// Запустить фоновое резюме встречи. Возвращается сразу; ход работы - событиями
 /// `summary-job`, готовое резюме - событием `ai-summary-saved` (страница встречи
 /// подхватывает его сама).
@@ -1216,19 +1247,29 @@ pub async fn start_summary_job<R: Runtime>(
 
     tauri::async_runtime::spawn(async move {
         let mid = running.meeting_id.clone();
+        // Словарь встречи (19.11.2026) - один на всю встречу: как пишутся искажённые имена и названия; заодно
+        // собеседники без имени получают имя, если оно ясно из разговора. Собирается сразу и параллельно:
+        // вычитка его ждёт (куски без словаря пишут имя по-разному), резюме берёт его только на сверке написания.
+        let glossary = glossary_future(&pool, &mid, &settings);
         // Вычитка расшифровки (Geo 14.10) - параллельно с резюме, резюме её не ждёт.
         let polish = {
-            let (app, pool, mid, settings) = (app.clone(), pool.clone(), mid.clone(), settings.clone());
+            let (app, pool, mid, settings, glossary) =
+                (app.clone(), pool.clone(), mid.clone(), settings.clone(), glossary.clone());
             tauri::async_runtime::spawn(async move {
-                crate::transcript_polish::polish_with_events(&app, &pool, &mid, &settings).await
+                let glossary = glossary.await;
+                crate::transcript_polish::polish_with_events(&app, &pool, &mid, &settings, &glossary).await
             })
         };
+        let mut named = 0usize;
         let result = match prepare_transcript_file(&app, &pool, &mid).await {
             Ok((file, t)) => {
-                let r = run_cli_once(&settings, &file, &t, false).await;
+                let r = run_cli_once(&settings, &file, &t, false, glossary.clone()).await;
                 let _ = std::fs::remove_file(&file);
                 match r {
-                    Ok(markdown) => save_summary_markdown(&app, &pool, &mid, &markdown).await,
+                    Ok((markdown, speakers)) => {
+                        named = name_speakers(&app, &pool, &mid, speakers).await;
+                        save_summary_markdown(&app, &pool, &mid, &markdown).await
+                    }
                     Err(e) => Err(e),
                 }
             }
@@ -1252,8 +1293,8 @@ pub async fn start_summary_job<R: Runtime>(
             }
         }
         let _ = app.emit("summary-job", done);
-        // Вычитка что-то поменяла - расшифровка на сервере устарела, отправляем заново.
-        if polish.await.unwrap_or(false) {
+        // Вычитка что-то поменяла или собеседники получили имена - расшифровка на сервере устарела, отправляем заново.
+        if polish.await.unwrap_or(false) || named > 0 {
             crate::transcript_polish::upload_polished(&pool, &mid).await;
         }
     });
@@ -1484,8 +1525,35 @@ const SPELLING_PROMPT: &str = "Ниже протокол встречи. Рас�
 и ПРОТОКОЛ>>>, без вступления и пояснений.\n\n";
 
 /// Исправленный протокол - или прежний, если сверка не удалась или ответ подозрительно другой по длине.
-async fn fix_spelling_by_memory(a: &CliAttempt, protocol: &str, track_pid: bool) -> String {
-    let prompt = format!("{}{}", SPELLING_PROMPT, protocol);
+/// `glossary` - словарь встречи (правильно ← как исказило распознавание), `left` - искажения, которые после первой
+/// сверки ещё остались в протоколе (тогда просим исправить именно их).
+async fn fix_spelling_by_memory(
+    a: &CliAttempt,
+    protocol: &str,
+    track_pid: bool,
+    glossary: &str,
+    speakers: &str,
+    left: &[String],
+) -> String {
+    let mut extra = String::new();
+    if !glossary.trim().is_empty() {
+        extra.push_str(&format!(
+            "Словарь этой встречи - имена и названия, которые распознавание исказило (правильно ← как распознано). \
+             Пиши их только в правильном написании и склоняй по-русски («с Сергеем», «к Сергею»):\n{}\n\n",
+            glossary.trim()
+        ));
+    }
+    if !speakers.trim().is_empty() {
+        extra.push_str(&format!(
+            "Кто есть кто среди собеседников - узнано по разговору. Где в протоколе участник назван «Собеседник N», \
+             пиши его имя:\n{}\n\n",
+            speakers.trim()
+        ));
+    }
+    if !left.is_empty() {
+        extra.push_str(&format!("В протоколе остались искажения - исправь их по словарю: {}.\n\n", left.join(", ")));
+    }
+    let prompt = format!("{}{}{}", SPELLING_PROMPT, extra, protocol);
     match run_cli_attempt(a, &prompt, track_pid).await {
         Ok(answer) => {
             // Берём только текст между метками: модель любит добавить «Исправленный протокол (...):» сверху.
@@ -1508,6 +1576,27 @@ async fn fix_spelling_by_memory(a: &CliAttempt, protocol: &str, track_pid: bool)
     }
 }
 
+/// Исправить написание в готовом резюме по словарю («Исправить везде»): тот же проход, что сверка после резюме -
+/// сначала с памятью пользователя, если искажения остались - без неё. Возвращает исправленный протокол (или прежний).
+pub(crate) async fn fix_summary_terms(
+    settings: &AiSummarySettings,
+    markdown: &str,
+    glossary: &crate::meeting_glossary::MeetingGlossary,
+) -> String {
+    let matcher = glossary.matcher();
+    let lines = glossary.prompt_lines();
+    let mut text = markdown.to_string();
+    for a in summary_attempts(settings, &std::env::temp_dir().to_string_lossy(), summary_memory_workdir()) {
+        let left: Vec<String> =
+            matcher.found(&text).into_iter().map(|(right, w)| format!("«{}» -> {}", w, right)).collect();
+        if left.is_empty() {
+            break;
+        }
+        text = fix_spelling_by_memory(&a, &text, false, &lines, "", &left).await;
+    }
+    text
+}
+
 /// Текст между строками <<<ПРОТОКОЛ и ПРОТОКОЛ>>> (без самих меток); None - меток нет или внутри пусто.
 fn between_markers(answer: &str) -> Option<String> {
     let start = answer.find("<<<ПРОТОКОЛ")? + "<<<ПРОТОКОЛ".len();
@@ -1517,20 +1606,32 @@ fn between_markers(answer: &str) -> Option<String> {
 }
 
 /// Запустить CLI неинтерактивно и получить markdown резюме из stdout.
-async fn run_cli_once(
+///
+/// Словарь встречи (meeting_glossary, 19.11.2026) приходит будущим значением: первый проход резюме его не ждёт
+/// (словарь в внимательном режиме собирается ~2 минуты - резюме опоздало бы на столько же), а сверка написания после
+/// резюме берёт его: имена и названия - как в словаре, «Собеседник N» - по имени, если его узнали по разговору.
+async fn run_cli_once<G>(
     settings: &AiSummarySettings,
     transcript_path: &PathBuf,
     title: &str,
     track_pid: bool,
-) -> Result<String, String> {
+    glossary: G,
+) -> Result<(String, Vec<crate::meeting_glossary::SpeakerGuess>), String>
+where
+    G: std::future::Future<Output = crate::meeting_glossary::MeetingGlossary>,
+{
     let prompt = format!(
         "{}\n\nРЕЖИМ: резюме делается в фоне, собеседника нет. Выведи ТОЛЬКО готовый протокол - \
          без вопросов, предложений правок и фраз вроде «готов доработать».\n\n\
          ПАМЯТЬ: расшифровка сделана на слух и искажает имена людей, названия компаний, партнёров, продуктов \
          и термины - даже написанные латиницей. Сверь каждое такое название с твоей памятью и инструкциями \
          (CLAUDE.md, AGENTS.md, память проекта, в том числе списки правильного написания) и пиши как там; \
-         если там их нет - восстанавливай по смыслу. Правила из памяти о формате ответов в чате \
-         к протоколу не относятся: формат задаёт этот запрос.",
+         если там их нет - восстанавливай по смыслу. Одно и то же имя пиши везде одинаково и склоняй по-русски. \
+         Правила из памяти о формате ответов в чате к протоколу не относятся: формат задаёт этот запрос.\n\n\
+         СОБЕСЕДНИКИ: часть участников в расшифровке подписана «Собеседник N». Если по разговору ясно, как зовут \
+         такого участника (к нему обращаются по имени, и отвечает именно он, или он сам представился), в протоколе \
+         называй его по имени, а после протокола добавь отдельной строкой \
+         <<<СОБЕСЕДНИКИ {{\"Собеседник 1\": \"Имя\"}} СОБЕСЕДНИКИ>>>. Если сомневаешься - не указывай; если никого - {{}}.",
         settings
             .prompt_template
             .replace("{title}", title)
@@ -1544,6 +1645,7 @@ async fn run_cli_once(
 
     let attempts = summary_attempts(settings, &dir, summary_memory_workdir());
     let mut last_err = String::from("не удалось запустить инструмент резюме");
+    let mut done: Option<(usize, String)> = None;
     for (i, a) in attempts.iter().enumerate() {
         let started = std::time::Instant::now();
         match run_cli_attempt(a, &prompt, track_pid).await {
@@ -1553,10 +1655,8 @@ async fn run_cli_once(
                     a.label,
                     a.cwd.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "приложения".to_string())
                 );
-                if a.with_memory {
-                    return Ok(fix_spelling_by_memory(a, &text, track_pid).await);
-                }
-                return Ok(text);
+                done = Some((i, text));
+                break;
             }
             Err(e) => {
                 // Повторяем без памяти только быстрый отказ (например, CLI не принял личные настройки).
@@ -1573,7 +1673,39 @@ async fn run_cli_once(
             }
         }
     }
-    Err(last_err)
+    let Some((i, answer)) = done else {
+        return Err(last_err);
+    };
+    // Кого резюме узнало по разговору - блок после протокола; в протокол он не идёт.
+    let (text, found) = crate::meeting_glossary::take_speakers(&answer);
+    if !found.is_empty() {
+        log::info!(
+            "[ai-summary] собеседники по разговору: {}",
+            found.iter().map(|s| format!("{} - {}", s.label, s.name)).collect::<Vec<_>>().join(", ")
+        );
+    }
+    let a = &attempts[i];
+    let mut glossary = glossary.await;
+    glossary.speakers = found.clone();
+    if !a.with_memory && glossary.is_empty() && glossary.speakers.is_empty() {
+        return Ok((text, found));
+    }
+    let lines = glossary.prompt_lines();
+    let speakers = glossary.speaker_lines();
+    let mut text = fix_spelling_by_memory(a, &text, track_pid, &lines, &speakers, &[]).await;
+    // Проверка по словарю: искажение осталось - ещё одна сверка, с перечнем оставшегося.
+    let matcher = glossary.matcher();
+    let left: Vec<String> =
+        matcher.found(&text).into_iter().map(|(right, w)| format!("«{}» -> {}", w, right)).collect();
+    if !left.is_empty() {
+        log::info!("[ai-summary] в протоколе после сверки остались искажения из словаря: {}", left.len());
+        text = fix_spelling_by_memory(a, &text, track_pid, &lines, &speakers, &left).await;
+        let after = matcher.found(&text).len();
+        if after > 0 {
+            log::warn!("[ai-summary] искажений из словаря в протоколе осталось: {}", after);
+        }
+    }
+    Ok((text, found))
 }
 
 /// Один запуск CLI: промпт во входной поток, ответ - из stdout.
@@ -1754,9 +1886,14 @@ pub async fn ai_summary_run_batch<R: Runtime>(
                 serde_json::json!({ "meeting_id": id, "title": started_title, "done": done, "total": total }),
             );
 
+            // Словарь встречи - как у фонового резюме: параллельно с первым проходом, для сверки написания.
+            let glossary = glossary_future(&pool, &id, &settings);
             let (ok, title, error) = match prepare_transcript_file(&app_bg, &pool, &id).await {
-                Ok((file, title)) => match run_cli_once(&settings, &file, &title, true).await {
-                    Ok(markdown) => {
+                Ok((file, title)) => match run_cli_once(&settings, &file, &title, true, glossary).await {
+                    Ok((markdown, speakers)) => {
+                        if name_speakers(&app_bg, &pool, &id, speakers).await > 0 {
+                            crate::transcript_polish::upload_polished(&pool, &id).await;
+                        }
                         let saved = save_summary_markdown(&app_bg, &pool, &id, &markdown).await;
                         let _ = std::fs::remove_file(&file);
                         match saved {
@@ -1893,12 +2030,31 @@ pub async fn store_summary_markdown(pool: &SqlitePool, meeting_id: &str, markdow
 /// имён участников в базе, 20.10.2026). Возвращает новое резюме; оно уже сохранено и отправлено на сервер.
 pub async fn summarize_headless(pool: &SqlitePool, meeting_id: &str) -> Result<String, String> {
     let settings = load_ai_settings(pool).await;
+    // Словарь - параллельно с первым проходом резюме, как в фоновом задании.
+    let handle = {
+        let (pool, mid, settings) = (pool.clone(), meeting_id.to_string(), settings.clone());
+        tauri::async_runtime::spawn(async move { crate::meeting_glossary::prepare(&pool, &mid, &settings).await })
+    };
+    let glossary = async move { handle.await.unwrap_or_default() };
+    let markdown = summary_markdown_headless(pool, meeting_id, glossary).await?;
+    store_summary_markdown(pool, meeting_id, &markdown).await?;
+    Ok(markdown)
+}
+
+/// Резюме встречи текстом - тем же запуском, но без сохранения и отправки (examples/quality_try.rs: проверка
+/// качества на копии базы).
+pub async fn summary_markdown_headless<G>(pool: &SqlitePool, meeting_id: &str, glossary: G) -> Result<String, String>
+where
+    G: std::future::Future<Output = crate::meeting_glossary::MeetingGlossary>,
+{
+    let settings = load_ai_settings(pool).await;
     let dir = std::env::temp_dir().join("insapp-meet-summary");
     let (file, title) = prepare_transcript_file_in(&dir, pool, meeting_id).await?;
-    let result = run_cli_once(&settings, &file, &title, false).await;
+    let result = run_cli_once(&settings, &file, &title, false, glossary).await;
     let _ = std::fs::remove_file(&file);
-    let markdown = result?;
-    store_summary_markdown(pool, meeting_id, &markdown).await?;
+    let (markdown, speakers) = result?;
+    let g = crate::meeting_glossary::MeetingGlossary { terms: Vec::new(), speakers };
+    crate::meeting_glossary::apply_speakers(pool, meeting_id, &g).await;
     Ok(markdown)
 }
 
@@ -1975,7 +2131,7 @@ mod summary_job_tests {
         let transcript = dir.join("transcript.txt");
         std::fs::write(&transcript, "Geo: привет").unwrap();
 
-        let out = run_cli_once(&settings_for(&cli), &transcript, "Синк с продуктом", false).await.unwrap();
+        let out = run_cli_once(&settings_for(&cli), &transcript, "Синк с продуктом", false, std::future::ready(Default::default())).await.unwrap().0;
         assert_eq!(out, "# Протокол\n- итог встречи");
 
         let args: Vec<String> = std::fs::read_to_string(dir.join("args0.txt")).unwrap().lines().map(String::from).collect();
@@ -2042,7 +2198,7 @@ mod summary_job_tests {
         );
         let transcript = dir.join("transcript.txt");
         std::fs::write(&transcript, "Вы: привет").unwrap();
-        let out = run_cli_once(&settings_for(&cli), &transcript, "t", false).await.unwrap();
+        let out = run_cli_once(&settings_for(&cli), &transcript, "t", false, std::future::ready(Default::default())).await.unwrap().0;
         assert_eq!(out, "# Протокол без памяти");
         let args = std::fs::read_to_string(dir.join("args.txt")).unwrap();
         assert!(args.contains("project,local"), "второй запуск - прежний режим: {}", args);
@@ -2059,7 +2215,7 @@ mod summary_job_tests {
         );
         let transcript = dir.join("transcript.txt");
         std::fs::write(&transcript, "Вы: привет").unwrap();
-        let out = run_cli_once(&settings_for(&cli), &transcript, "t", false).await.unwrap();
+        let out = run_cli_once(&settings_for(&cli), &transcript, "t", false, std::future::ready(Default::default())).await.unwrap().0;
         assert_eq!(out, "# Протокол встречи\n- Памбаду даёт вдвое больше трафика");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2074,7 +2230,7 @@ mod summary_job_tests {
         );
         let transcript = dir.join("transcript.txt");
         std::fs::write(&transcript, "Вы: привет").unwrap();
-        let out = run_cli_once(&settings_for(&cli), &transcript, "t", false).await.unwrap();
+        let out = run_cli_once(&settings_for(&cli), &transcript, "t", false, std::future::ready(Default::default())).await.unwrap().0;
         assert_eq!(out, "# Протокол встречи\n- Пампаду даёт вдвое больше трафика");
         assert_eq!(between_markers("без меток"), None);
         let _ = std::fs::remove_dir_all(&dir);
@@ -2093,7 +2249,7 @@ mod summary_job_tests {
         let cli = fake_cli(&dir, r#"cat > /dev/null; echo "Failed to authenticate: OAuth session expired and could not be refreshed"; exit 1"#);
         let transcript = dir.join("t.txt");
         std::fs::write(&transcript, "x").unwrap();
-        let err = run_cli_once(&settings_for(&cli), &transcript, "t", false).await.unwrap_err();
+        let err = run_cli_once(&settings_for(&cli), &transcript, "t", false, std::future::ready(Default::default())).await.unwrap_err();
         assert_eq!(err, AUTH_ERROR);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2104,7 +2260,7 @@ mod summary_job_tests {
         let cli = fake_cli(&dir, r#"cat > /dev/null; echo "API Error: 529 overloaded" >&2; exit 1"#);
         let transcript = dir.join("t.txt");
         std::fs::write(&transcript, "x").unwrap();
-        let err = run_cli_once(&settings_for(&cli), &transcript, "t", false).await.unwrap_err();
+        let err = run_cli_once(&settings_for(&cli), &transcript, "t", false, std::future::ready(Default::default())).await.unwrap_err();
         assert_ne!(err, AUTH_ERROR);
         assert!(err.contains("529"), "причина потерялась: {}", err);
         let _ = std::fs::remove_dir_all(&dir);

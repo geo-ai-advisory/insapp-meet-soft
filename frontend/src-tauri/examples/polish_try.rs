@@ -17,7 +17,9 @@ fn main() {
         let pool = sqlx::SqlitePool::connect(&format!("sqlite:{}", db)).await.expect("база");
         sqlx::migrate!("./migrations").run(&pool).await.expect("миграции");
         let started = std::time::Instant::now();
-        match app_lib::transcript_polish::polish_meeting(&pool, meeting, &settings).await {
+        let glossary = app_lib::meeting_glossary::prepare(&pool, meeting, &settings).await;
+        println!("словарь: названий {}", glossary.terms.len());
+        match app_lib::transcript_polish::polish_meeting(&pool, meeting, &settings, &glossary).await {
             Ok(st) => println!(
                 "реплик {}, исправлено {}, убрано {}, отклонено {} за {:.0} с",
                 st.lines,

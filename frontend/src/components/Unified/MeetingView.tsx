@@ -624,6 +624,40 @@ function TranscriptSheet({
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
+  // «Исправить везде» (19.11.2026): найденное поиском слово исправляется во всей встрече и в резюме, с падежами;
+  // пара запоминается, следующие встречи вычитка исправит сама.
+  const [fixOpen, setFixOpen] = useState(false);
+  const [fixTo, setFixTo] = useState('');
+  const [fixing, setFixing] = useState(false);
+  const closeSearch = () => { setQuery(''); setSearchOpen(false); setFixOpen(false); setFixTo(''); };
+  const runFix = async () => {
+    const wrong = query.trim();
+    const right = fixTo.trim();
+    if (!wrong || !right || fixing) return;
+    setFixing(true);
+    try {
+      const r = await invoke<{ found: number; fixed: number; summary_fixed: boolean }>(
+        'meeting_fix_term', { meetingId, wrong, right },
+      );
+      if (r.fixed === 0 && !r.summary_fixed) {
+        toast.info(`«${wrong}» целым словом не нашлось`, {
+          description: 'Впишите в поиск слово так, как оно написано в расшифровке',
+        });
+      } else {
+        const what = r.fixed > 0 ? `${r.fixed} ${plural(r.fixed, 'реплика', 'реплики', 'реплик')}` : '';
+        toast.success(`Исправлено: ${[what, r.summary_fixed ? 'резюме' : ''].filter(Boolean).join(' и ')}`, {
+          description: 'Запомнил: в следующих встречах исправлю сам',
+        });
+        setFixOpen(false);
+        setFixTo('');
+        setQuery(right);
+      }
+    } catch (e) {
+      toast.error('Не получилось исправить', { description: String(e) });
+    } finally {
+      setFixing(false);
+    }
+  };
   // Вычитка Claude (Geo 14.10): по умолчанию показываем вычитанный текст, «Как распознано» - исходный,
   // вместе с репликами, которые вычитка убрала как мусор.
   const [asRecognized, setAsRecognized] = useState(false);
@@ -650,20 +684,63 @@ function TranscriptSheet({
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col rounded-[28px] bg-im-sheet pt-3" aria-label="Расшифровка">
       <div className="flex h-9 flex-none items-center gap-2 pb-1 pl-6 pr-3.5">
-        {searchOpen ? (
-          <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-[18px] bg-im-tray px-3 text-im-mut focus-within:shadow-[inset_0_0_0_2px_var(--im-acc)]">
-            <Search className="h-4 w-4 flex-none" />
-            <input
-              autoFocus
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Escape') { setQuery(''); setSearchOpen(false); } }}
-              placeholder="Найти в расшифровке"
-              aria-label="Найти в расшифровке"
-              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13.5px] text-im-ink outline-none placeholder:text-im-mut"
-            />
-            {q && <span className="flex-none text-[12px] text-im-mut im-num">{filtered.length}</span>}
-          </label>
+        {searchOpen && fixOpen ? (
+          <>
+            <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-[18px] bg-im-tray px-3 text-im-mut focus-within:shadow-[inset_0_0_0_2px_var(--im-acc)]">
+              <Pencil className="h-4 w-4 flex-none" />
+              <span className="max-w-[35%] flex-none truncate text-[13.5px] text-im-mut" title={query.trim()}>«{query.trim()}» →</span>
+              <input
+                autoFocus
+                value={fixTo}
+                disabled={fixing}
+                onChange={(e) => setFixTo(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') runFix();
+                  if (e.key === 'Escape' && !fixing) { setFixOpen(false); setFixTo(''); }
+                }}
+                placeholder="Как правильно"
+                aria-label="Как правильно"
+                className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13.5px] text-im-ink outline-none placeholder:text-im-mut"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={runFix}
+              disabled={!fixTo.trim() || fixing}
+              className="inline-flex h-9 flex-none items-center gap-1.5 rounded-[18px] bg-im-acc px-3.5 text-[13.5px] font-semibold text-white hover:bg-im-acc-h disabled:opacity-50"
+              title="Исправить во всех репликах и в резюме и запомнить для следующих встреч"
+            >
+              {fixing && <Loader2 className="h-4 w-4 animate-spin" />}
+              {fixing ? 'Исправляю' : 'Исправить'}
+            </button>
+          </>
+        ) : searchOpen ? (
+          <>
+            <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-[18px] bg-im-tray px-3 text-im-mut focus-within:shadow-[inset_0_0_0_2px_var(--im-acc)]">
+              <Search className="h-4 w-4 flex-none" />
+              <input
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Escape') closeSearch(); }}
+                placeholder="Найти в расшифровке"
+                aria-label="Найти в расшифровке"
+                className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13.5px] text-im-ink outline-none placeholder:text-im-mut"
+              />
+              {q && <span className="flex-none text-[12px] text-im-mut im-num">{filtered.length}</span>}
+            </label>
+            {q && filtered.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setFixOpen(true)}
+                className="inline-flex h-9 flex-none items-center gap-1.5 rounded-[18px] bg-im-tone px-3 text-[13.5px] font-semibold text-im-acc hover:bg-im-tone-h"
+                title="Исправить это слово во всей встрече и в резюме"
+              >
+                <Pencil className="h-4 w-4" />
+                Исправить
+              </button>
+            )}
+          </>
         ) : (
           <>
             <b className="text-[15px] font-bold leading-5 text-im-ink">Расшифровка</b>
@@ -687,16 +764,19 @@ function TranscriptSheet({
         )}
         <button
           type="button"
-          onClick={() => { if (searchOpen) { setQuery(''); setSearchOpen(false); } else setSearchOpen(true); }}
+          onClick={() => { if (searchOpen) { if (!fixing) closeSearch(); } else setSearchOpen(true); }}
           className={iconBtn}
           title={searchOpen ? 'Закрыть поиск' : 'Найти в расшифровке'}
           aria-label={searchOpen ? 'Закрыть поиск' : 'Найти в расшифровке'}
         >
           {searchOpen ? <X className="h-[18px] w-[18px]" /> : <Search className="h-[18px] w-[18px]" />}
         </button>
-        <button type="button" onClick={onCopy} className={iconBtn} title="Скопировать расшифровку" aria-label="Скопировать расшифровку" disabled={totalCount === 0 && segments.length === 0}>
-          <Copy className="h-[18px] w-[18px]" />
-        </button>
+        {/* Пока идёт поиск или правка, «Скопировать» прячем - строке нужно место под поле. */}
+        {!searchOpen && (
+          <button type="button" onClick={onCopy} className={iconBtn} title="Скопировать расшифровку" aria-label="Скопировать расшифровку" disabled={totalCount === 0 && segments.length === 0}>
+            <Copy className="h-[18px] w-[18px]" />
+          </button>
+        )}
       </div>
       <div className="min-h-0 flex-1">
         <VirtualizedTranscriptView
