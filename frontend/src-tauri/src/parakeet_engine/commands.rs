@@ -627,8 +627,9 @@ pub fn migration_step(legacy_on_disk: bool, provider: Option<&str>, gigaam: Opti
 
 /// Переход на GigaAM v4 (0.4.16, Geo 02.12.2026: «паркет больше не нужен»). У кого на диске прежняя модель Parakeet,
 /// GigaAM скачивается сама (с полоской загрузки, как при знакомстве); пока она качается, запись идёт на старой модели.
-/// Когда GigaAM готова - настройка распознавания переключается на неё, Parakeet удаляется (670 МБ). Если что-то не вышло -
-/// повтор при следующем запуске. Пользователя, который выбрал Whisper или облачное распознавание, не трогаем.
+/// Когда GigaAM готова и прошла проверку на этом компьютере (`probe_gigaam`), настройка распознавания переключается на неё,
+/// Parakeet удаляется (670 МБ). Если что-то не вышло - остаёмся на прежней модели, повтор при следующем запуске.
+/// Пользователя, который выбрал Whisper или облачное распознавание, не трогаем.
 pub async fn migrate_to_gigaam<R: Runtime>(app: AppHandle<R>) {
     if let Err(e) = parakeet_init().await {
         log::warn!("[gigaam] движок не запустился: {}", e);
@@ -672,6 +673,9 @@ pub async fn migrate_to_gigaam<R: Runtime>(app: AppHandle<R>) {
         }
         MigrationStep::Switch => {}
     }
+    if !probe_gigaam(&engine, &pool).await {
+        return;
+    }
     if let Err(e) = crate::database::repositories::setting::SettingsRepository::save_transcript_config(
         &pool,
         "parakeet",
@@ -699,6 +703,74 @@ pub async fn migrate_to_gigaam<R: Runtime>(app: AppHandle<R>) {
     crate::tray::update_tray_menu(&app);
 }
 
+const PROBE_KEY: &str = "gigaam_probe";
+
+/// Проверку можно запускать, если прошлая не оборвалась вместе с приложением (метка "started" осталась).
+pub fn probe_allowed(mark: Option<&str>) -> bool {
+    mark != Some("started")
+}
+
+async fn kv_get(pool: &sqlx::SqlitePool, key: &str) -> Option<String> {
+    crate::insapp_server::ensure_kv_table(pool).await.ok()?;
+    sqlx::query_as::<_, (String,)>("SELECT value FROM insapp_kv WHERE key = ?")
+        .bind(key)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+        .map(|r| r.0)
+}
+
+async fn kv_set(pool: &sqlx::SqlitePool, key: &str, value: &str) -> bool {
+    if crate::insapp_server::ensure_kv_table(pool).await.is_err() {
+        return false;
+    }
+    sqlx::query("INSERT INTO insapp_kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .bind(key)
+        .bind(value)
+        .execute(pool)
+        .await
+        .is_ok()
+}
+
+/// Проверка GigaAM на этом компьютере до переключения: модель грузится и распознаёт секунду тишины. На Windows и
+/// Intel-Маке выпуск 0.4.16 заранее не проверялся - если движок там не справится (ошибка ort, битые файлы), человек
+/// остаётся на прежней модели, а не без распознавания. Метка "started" ставится до проверки и меняется после: если
+/// проверка уронила приложение целиком, метка останется - тогда переход больше не пробуем (иначе падение при каждом
+/// запуске). Ошибка без падения ("failed") - повтор при следующем запуске.
+async fn probe_gigaam(engine: &Arc<ParakeetEngine>, pool: &sqlx::SqlitePool) -> bool {
+    if !probe_allowed(kv_get(pool, PROBE_KEY).await.as_deref()) {
+        log::warn!("[gigaam] прошлая проверка модели оборвалась вместе с приложением - переход не пробую");
+        return false;
+    }
+    let dir = engine.discover_models().await.ok().and_then(|m| {
+        m.into_iter()
+            .find(|x| x.name == crate::parakeet_engine::GIGAAM_MODEL && matches!(x.status, ModelStatus::Available))
+            .map(|x| x.path)
+    });
+    let Some(dir) = dir else {
+        log::warn!("[gigaam] готовая модель не найдена - повтор при следующем запуске");
+        return false;
+    };
+    if !kv_set(pool, PROBE_KEY, "started").await {
+        log::warn!("[gigaam] не записать метку проверки - повтор при следующем запуске");
+        return false;
+    }
+    let probe = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let mut model = crate::parakeet_engine::gigaam::GigaamModel::new(&dir).map_err(|e| format!("{:?}", e))?;
+        model.transcribe_samples(vec![0.0f32; 16_000]).map(|_| ()).map_err(|e| format!("{:?}", e))
+    })
+    .await;
+    let ok = matches!(probe, Ok(Ok(())));
+    match &probe {
+        Ok(Ok(())) => log::info!("[gigaam] проверка: модель загрузилась и распознаёт"),
+        Ok(Err(e)) => log::warn!("[gigaam] модель не заработала на этом компьютере ({}) - остаёмся на прежней", e),
+        Err(e) => log::warn!("[gigaam] проверка модели упала ({}) - остаёмся на прежней", e),
+    }
+    kv_set(pool, PROBE_KEY, if ok { "ok" } else { "failed" }).await;
+    ok
+}
+
 #[cfg(test)]
 mod migration_tests {
     use super::*;
@@ -718,5 +790,13 @@ mod migration_tests {
         // Выбран Whisper или облако - не трогаем.
         assert_eq!(migration_step(true, Some("localWhisper"), Some(&missing), false), MigrationStep::Nothing);
         assert_eq!(migration_step(true, Some("deepgram"), Some(&ok), false), MigrationStep::Nothing);
+    }
+
+    #[test]
+    fn probe_runs_unless_last_one_crashed() {
+        assert!(probe_allowed(None));
+        assert!(probe_allowed(Some("failed")));
+        assert!(probe_allowed(Some("ok")));
+        assert!(!probe_allowed(Some("started")));
     }
 }
