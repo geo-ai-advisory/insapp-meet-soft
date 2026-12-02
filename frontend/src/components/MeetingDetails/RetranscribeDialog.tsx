@@ -330,7 +330,7 @@ export function RetranscribeDialog({
                   <span className="text-sm font-medium">Language</span>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Language selection isn't supported for Parakeet. It always uses automatic detection.
+                  Встроенная модель GigaAM v4 сама распознаёт русский и английский - язык выбирать не нужно.
                 </p>
               </div>
             )

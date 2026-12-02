@@ -19,8 +19,9 @@
 
 pub mod parakeet_engine;
 pub mod model;
+pub mod gigaam;
 pub mod commands;
 
-pub use parakeet_engine::{ParakeetEngine, ParakeetEngineError, QuantizationType, ModelInfo, ModelStatus, DownloadProgress};
+pub use parakeet_engine::{ParakeetEngine, ParakeetEngineError, QuantizationType, ModelInfo, ModelStatus, DownloadProgress, GIGAAM_MODEL, is_gigaam, is_legacy_parakeet};
 pub use model::{ParakeetModel, ParakeetError, TimestampedResult};
 pub use commands::*;

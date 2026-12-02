@@ -504,6 +504,14 @@ pub fn run() {
                 }
             });
 
+            // Переход на GigaAM v4 (0.4.16): через 20 с после запуска - чтобы не мешать старту; у кого осталась
+            // прежняя модель, новая скачивается сама, затем распознавание переключается на неё.
+            let app_for_gigaam = _app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+                parakeet_engine::commands::migrate_to_gigaam(app_for_gigaam).await;
+            });
+
             // Initialize ModelManager for summary engine (async, non-blocking)
             let app_handle_for_model_manager = _app.handle().clone();
             tauri::async_runtime::spawn(async move {

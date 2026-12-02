@@ -5,7 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { PermissionStatus, OnboardingPermissions } from '@/types/onboarding';
 
-const PARAKEET_MODEL = 'parakeet-tdt-0.6b-v3-int8';
+const PARAKEET_MODEL = 'gigaam-v4-rnnt-int8'; // встроенная модель распознавания с 0.4.16 - GigaAM v4
 
 interface OnboardingStatus {
   version: string;

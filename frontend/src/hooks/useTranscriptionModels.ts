@@ -69,7 +69,7 @@ export function useTranscriptionModels(transcriptModelConfig: TranscriptModelCon
         .map((m) => ({
           provider: 'parakeet' as const,
           name: m.name,
-          displayName: `⚡ Parakeet: ${m.name}`,
+          displayName: m.name.startsWith('gigaam-') ? '⚡ GigaAM v4 (встроенная)' : `⚡ Parakeet: ${m.name}`,
           size_mb: m.size_mb,
         }));
       allModels.push(...availableParakeet);

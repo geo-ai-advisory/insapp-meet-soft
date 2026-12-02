@@ -38,6 +38,14 @@ export interface ModelDisplayInfo {
 }
 
 export const MODEL_DISPLAY_CONFIG: Record<string, ModelDisplayInfo> = {
+  // С 0.4.16 встроенное распознавание - GigaAM v4 (Сбер): точнее на русской речи и вдвое легче Parakeet.
+  'gigaam-v4-rnnt-int8': {
+    friendlyName: 'GigaAM v4',
+    icon: '⚡',
+    tagline: 'Сбер • русский и английский, знаки препинания и числа',
+    recommended: true,
+    tier: 'fastest'
+  },
   'parakeet-tdt-0.6b-v3-int8': {
     friendlyName: 'Lightning',
     icon: '⚡',
@@ -63,6 +71,13 @@ export const MODEL_DISPLAY_CONFIG: Record<string, ModelDisplayInfo> = {
 // Supported models: parakeet-tdt-0.6b in v2 and v3 variants
 // Source: https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx
 export const PARAKEET_MODEL_CONFIGS: Record<string, Partial<ParakeetModelInfo>> = {
+  'gigaam-v4-rnnt-int8': {
+    description: 'Русский и английский, знаки препинания и числа',
+    size_mb: 253, // 240.5 МБ энкодер + 12.8 МБ декодер + словарь
+    accuracy: 'High',
+    speed: 'Ultra Fast',
+    quantization: 'Int8'
+  },
   'parakeet-tdt-0.6b-v3-int8': {
     description: 'Real time on M4 Max, optimized for speed',
     size_mb: 670, // Actual download: 652MB encoder + 18.2MB decoder + 0.2MB extras
@@ -141,11 +156,9 @@ export function getModelPerformanceBadge(quantization: QuantizationType): { labe
 
 export function getRecommendedModel(systemSpecs?: { ram: number; cores: number }): string {
   // Default to Int8 quantized model (fastest)
-  if (!systemSpecs) return 'parakeet-tdt-0.6b-v3-int8';
-
-  // For any system, prefer Int8 for speed
-  // FP32 can be used if user explicitly wants higher precision
-  return 'parakeet-tdt-0.6b-v3-int8';
+  // С 0.4.16 - GigaAM v4 на любом компьютере.
+  void systemSpecs;
+  return 'gigaam-v4-rnnt-int8';
 }
 
 // Tauri command wrappers for Parakeet backend

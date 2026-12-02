@@ -8,7 +8,7 @@ import { useOnboarding } from '@/contexts/OnboardingContext';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
 
-const PARAKEET_MODEL = 'parakeet-tdt-0.6b-v3-int8';
+const PARAKEET_MODEL = 'gigaam-v4-rnnt-int8'; // GigaAM v4 с 0.4.16
 
 type DownloadStatus = 'waiting' | 'downloading' | 'completed' | 'error';
 
@@ -41,7 +41,7 @@ export function DownloadProgressStep() {
     status: parakeetDownloaded ? 'completed' : 'waiting',
     progress: parakeetDownloaded ? 100 : 0,
     downloadedMb: 0,
-    totalMb: 670,
+    totalMb: 253,
     speedMbps: 0,
   });
 
@@ -451,7 +451,7 @@ export function DownloadProgressStep() {
             'Модель распознавания речи',
             <Mic className="w-5 h-5 text-muted-foreground" />,
             parakeetState,
-            '~670 MB'
+            '~253 МБ'
           )}
 
           {/* Summary Engine блок выпилен в Phase 2 - используем внешний CLI (Claude/Codex). */}

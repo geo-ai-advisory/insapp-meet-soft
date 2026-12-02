@@ -230,10 +230,10 @@ export function useDownloadProgressToast() {
 
       const downloadData: DownloadProgress = {
         modelName,
-        displayName: 'Transcription Model (Parakeet)',
+        displayName: 'Модель распознавания (GigaAM v4)',
         progress,
         downloadedMb: downloaded_mb ?? 0,
-        totalMb: total_mb ?? 670,
+        totalMb: total_mb ?? 253,
         speedMbps: speed_mbps ?? 0,
         status: status === 'cancelled'
           ? 'cancelled'
@@ -257,10 +257,10 @@ export function useDownloadProgressToast() {
         const { modelName } = event.payload;
         const downloadData: DownloadProgress = {
           modelName,
-          displayName: 'Transcription Model (Parakeet)',
+          displayName: 'Модель распознавания (GigaAM v4)',
           progress: 100,
-          downloadedMb: 670,
-          totalMb: 670,
+          downloadedMb: 253,
+          totalMb: 253,
           speedMbps: 0,
           status: 'completed',
         };
@@ -276,10 +276,10 @@ export function useDownloadProgressToast() {
         const { modelName, error } = event.payload;
         const downloadData: DownloadProgress = {
           modelName,
-          displayName: 'Transcription Model (Parakeet)',
+          displayName: 'Модель распознавания (GigaAM v4)',
           progress: 0,
           downloadedMb: 0,
-          totalMb: 670,
+          totalMb: 253,
           speedMbps: 0,
           status: 'error',
           error: categorizeError(error),

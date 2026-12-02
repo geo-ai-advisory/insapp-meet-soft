@@ -348,11 +348,12 @@ export function ParakeetModelManager({
     );
   }
 
+  // С 0.4.16 встроенная модель одна - GigaAM v4; прежний Parakeet нужен приложению только на время перехода и не показывается.
   const recommendedModel = models.find(m =>
-    m.name === 'parakeet-tdt-0.6b-v3-int8'
+    m.name === 'gigaam-v4-rnnt-int8'
   );
   const otherModels = models.filter(m =>
-    m.name !== 'parakeet-tdt-0.6b-v3-int8'
+    m.name !== 'gigaam-v4-rnnt-int8' && !m.name.startsWith('parakeet-')
   );
 
   return (
@@ -405,7 +406,7 @@ export function ParakeetModelManager({
           animate={{ opacity: 1, y: 0 }}
           className="text-xs text-muted-foreground text-center pt-2"
         >
-          Using {getModelDisplayName(selectedModel)} for transcription
+          Распознавание: {getModelDisplayName(selectedModel)}
         </motion.div>
       )}
     </div>

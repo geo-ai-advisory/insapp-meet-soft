@@ -200,8 +200,8 @@ export function LanguageSelection({
         {/* Parakeet language limitation warning */}
         {isParakeet && (
           <div className="p-2 bg-amber-50 border border-amber-200 rounded text-amber-800">
-            <p className="font-medium">ℹ️ Parakeet Language Support</p>
-            <p className="mt-1 text-xs">Parakeet currently only supports automatic language detection. Manual language selection is not available. Use Whisper if you need to specify a particular language.</p>
+            <p className="font-medium">ℹ️ Язык распознавания</p>
+            <p className="mt-1 text-xs">Встроенная модель GigaAM v4 сама распознаёт русский и английский - язык выбирать не нужно.</p>
           </div>
         )}
 

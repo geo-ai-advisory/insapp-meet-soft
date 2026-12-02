@@ -150,7 +150,7 @@ const Sidebar: React.FC = () => {
   });
   const [transcriptModelConfig, setTranscriptModelConfig] = useState<TranscriptModelProps>({
     provider: 'parakeet',
-    model: 'parakeet-tdt-0.6b-v3-int8',
+    model: 'gigaam-v4-rnnt-int8',
   });
   const [settingsSaveSuccess, setSettingsSaveSuccess] = useState<boolean | null>(null);
 

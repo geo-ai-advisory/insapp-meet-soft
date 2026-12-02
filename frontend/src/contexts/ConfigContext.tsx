@@ -108,7 +108,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   // Transcript model configuration state
   const [transcriptModelConfig, setTranscriptModelConfig] = useState<TranscriptModelProps>({
     provider: 'parakeet',
-    model: 'parakeet-tdt-0.6b-v3-int8',
+    model: 'gigaam-v4-rnnt-int8',
     apiKey: null
   });
 
@@ -237,7 +237,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
           console.log('[ConfigContext] Loaded saved transcript config:', config);
           setTranscriptModelConfig({
             provider: config.provider || 'parakeet',
-            model: config.model || 'parakeet-tdt-0.6b-v3-int8',
+            model: config.model || 'gigaam-v4-rnnt-int8',
             apiKey: config.apiKey || null
           });
         }

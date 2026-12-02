@@ -424,7 +424,13 @@ export function installDevTauriMock() {
     // --- запись ---
     parakeet_init: () => null,
     parakeet_has_available_models: () => true,
-    parakeet_get_available_models: () => [],
+    // Встроенная модель с 0.4.16 - GigaAM v4; прежний Parakeet остаётся на диске до перехода и в настройках не виден.
+    parakeet_get_available_models: () => [
+      { name: 'gigaam-v4-rnnt-int8', path: '', size_mb: 253, quantization: 'Int8', speed: 'GigaAM v4 (Сбер)', status: 'Available',
+        description: 'Русский и английский, знаки препинания и числа' },
+      { name: 'parakeet-tdt-0.6b-v3-int8', path: '', size_mb: 670, quantization: 'Int8', speed: 'Ultra Fast (v3)', status: 'Available',
+        description: 'Real time on M4 Max' },
+    ],
     start_recording_with_devices_and_meeting: (args: any) => {
       devRec.on = true;
       devRec.paused = false;
@@ -485,7 +491,7 @@ export function installDevTauriMock() {
     check_screen_recording_permission: () => 'authorized',
     has_microphone_permission: () => true,
     has_system_audio_permission: () => true,
-    api_get_transcript_config: () => ({ provider: 'parakeet', model: 'parakeet-tdt-0.6b-v3', apiKey: null }),
+    api_get_transcript_config: () => ({ provider: 'parakeet', model: 'gigaam-v4-rnnt-int8', apiKey: null }),
     api_get_model_config: () => ({ provider: 'claude', model: 'sonnet', whisperModel: '', apiKey: null, ollamaEndpoint: null }),
     api_get_api_key: () => null,
     get_recording_preferences: () => ({ save_folder: '/Users/geo/Movies/insapp-recordings', auto_save: true, file_format: 'mp4', format: 'mp4', preferred_mic_device: null, preferred_system_device: null, mic: null, system: null }),

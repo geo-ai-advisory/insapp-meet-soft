@@ -1,3 +1,4 @@
+use crate::parakeet_engine::gigaam::{self, GigaamModel};
 use crate::parakeet_engine::model::ParakeetModel;
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
@@ -9,6 +10,37 @@ use tokio::io::{AsyncWriteExt, BufWriter};
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 use tokio::time::timeout;
+
+/// Модель распознавания по умолчанию с 0.4.16 - GigaAM v4 (Сбер); Parakeet остаётся только для перехода: пока новая
+/// модель скачивается, запись идёт на старой (см. commands::migrate_to_gigaam).
+pub const GIGAAM_MODEL: &str = "gigaam-v4-rnnt-int8";
+/// Где лежат файлы GigaAM: выпуск `models-gigaam-v4` репозитория приложения (официальный экспорт Сбера в ONNX + int8).
+const GIGAAM_BASE_URL: &str = "https://github.com/geo-ai-advisory/insapp-meet-soft/releases/download/models-gigaam-v4";
+
+/// Модель GigaAM (а не Parakeet) - по имени.
+pub fn is_gigaam(model_name: &str) -> bool {
+    model_name.starts_with("gigaam-")
+}
+
+/// Прежняя модель Parakeet - после перехода на GigaAM удаляется с диска.
+pub fn is_legacy_parakeet(model_name: &str) -> bool {
+    model_name.starts_with("parakeet-")
+}
+
+/// Загруженная модель: GigaAM или (на время перехода) Parakeet.
+pub enum LoadedModel {
+    Gigaam(GigaamModel),
+    Parakeet(ParakeetModel),
+}
+
+impl LoadedModel {
+    fn transcribe(&mut self, audio: Vec<f32>) -> Result<String> {
+        match self {
+            LoadedModel::Gigaam(m) => m.transcribe_samples(audio).map_err(|e| anyhow!("GigaAM: {}", e)),
+            LoadedModel::Parakeet(m) => m.transcribe_samples(audio).map(|r| r.text).map_err(|e| anyhow!("Parakeet: {}", e)),
+        }
+    }
+}
 
 /// Quantization type for Parakeet models
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -113,7 +145,7 @@ impl From<std::io::Error> for ParakeetEngineError {
 
 pub struct ParakeetEngine {
     models_dir: PathBuf,
-    current_model: Arc<RwLock<Option<ParakeetModel>>>,
+    current_model: Arc<RwLock<Option<LoadedModel>>>,
     current_model_name: Arc<RwLock<Option<String>>>,
     pub(crate) available_models: Arc<RwLock<HashMap<String, ModelInfo>>>,
     cancel_download_flag: Arc<RwLock<Option<String>>>, // Model name being cancelled
@@ -171,9 +203,11 @@ impl ParakeetEngine {
         // Parakeet model configurations
         // Model name format: parakeet-tdt-0.6b-v{version}-{quantization}
         // Sizes match actual download sizes (encoder + decoder + preprocessor + vocab)
+        // GigaAM v4 - первой: при выборе «первой доступной» берётся она. Parakeet v3 - только чтобы не прерывать запись,
+        // пока GigaAM скачивается у тех, кто обновился; в интерфейсе не показывается.
         let model_configs = [
+            (GIGAAM_MODEL, 253, QuantizationType::Int8, "GigaAM v4 (Сбер)", "Русский и английский, знаки препинания и числа; точнее и вдвое легче прежней модели"),
             ("parakeet-tdt-0.6b-v3-int8", 670, QuantizationType::Int8, "Ultra Fast (v3)", "Real time on M4 Max, latest version with int8 quantization"),
-            ("parakeet-tdt-0.6b-v2-int8", 661, QuantizationType::Int8, "Fast (v2)", "Previous version with int8 quantization, good balance of speed and accuracy"),
         ];
 
         // Get active downloads to override status
@@ -190,7 +224,9 @@ impl ParakeetEngine {
                 ModelStatus::Downloading { progress: 0 }
             } else if model_path.exists() {
                 // Check for required ONNX files
-                let required_files = match quantization {
+                let required_files = if is_gigaam(name) {
+                    gigaam::FILES.iter().map(|(f, _)| *f).collect::<Vec<_>>()
+                } else { match quantization {
                     QuantizationType::Int8 => vec![
                         "encoder-model.int8.onnx",
                         "decoder_joint-model.int8.onnx",
@@ -203,7 +239,7 @@ impl ParakeetEngine {
                         "nemo128.onnx",
                         "vocab.txt",
                     ],
-                };
+                } };
 
                 let all_files_exist = required_files.iter().all(|file| {
                     model_path.join(file).exists()
@@ -260,6 +296,16 @@ impl ParakeetEngine {
 
     /// Validate model directory by checking if all required files exist AND have valid sizes
     async fn validate_model_directory(&self, model_dir: &PathBuf) -> Result<()> {
+        // GigaAM: все три файла ровно нужного размера (недокачанный файл не грузится).
+        if model_dir.file_name().map_or(false, |n| is_gigaam(&n.to_string_lossy())) {
+            for (filename, size) in gigaam::FILES {
+                let actual = std::fs::metadata(model_dir.join(filename)).map(|m| m.len()).unwrap_or(0);
+                if actual != size {
+                    return Err(anyhow!("{}: {} bytes, expected {}", filename, actual, size));
+                }
+            }
+            return Ok(());
+        }
         // Check if vocab.txt exists and is readable
         let vocab_path = model_dir.join("vocab.txt");
         if !vocab_path.exists() {
@@ -397,8 +443,17 @@ impl ParakeetEngine {
 
                 // Load model based on quantization type
                 let quantized = model_info.quantization == QuantizationType::Int8;
-                let model = ParakeetModel::new(&model_info.path, quantized)
-                    .map_err(|e| anyhow!("Failed to load Parakeet model {}: {}", model_name, e))?;
+                let model = if is_gigaam(model_name) {
+                    LoadedModel::Gigaam(
+                        GigaamModel::new(&model_info.path)
+                            .map_err(|e| anyhow!("Failed to load GigaAM model {}: {}", model_name, e))?,
+                    )
+                } else {
+                    LoadedModel::Parakeet(
+                        ParakeetModel::new(&model_info.path, quantized)
+                            .map_err(|e| anyhow!("Failed to load Parakeet model {}: {}", model_name, e))?,
+                    )
+                };
 
                 // Update current model and model name
                 *self.current_model.write().await = Some(model);
@@ -464,14 +519,9 @@ impl ParakeetEngine {
             duration_seconds
         );
 
-        // Transcribe using Parakeet model
-        let result = model
-            .transcribe_samples(audio_data)
-            .map_err(|e| anyhow!("Parakeet transcription failed: {}", e))?;
-
-        log::debug!("Parakeet transcription result: '{}'", result.text);
-
-        Ok(result.text)
+        let text = model.transcribe(audio_data).map_err(|e| anyhow!("Transcription failed: {}", e))?;
+        log::debug!("Transcription result: '{}'", text);
+        Ok(text)
     }
 
     /// Get the models directory path
@@ -591,7 +641,9 @@ impl ParakeetEngine {
         }
 
         // HuggingFace base URL for Parakeet models (version-specific)
-        let base_url = if model_name.contains("-v2-") {
+        let base_url = if is_gigaam(model_name) {
+            GIGAAM_BASE_URL
+        } else if model_name.contains("-v2-") {
             "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx/resolve/main"
         } else {
             // Default to v3 for v3 models
@@ -599,7 +651,9 @@ impl ParakeetEngine {
         };
 
         // Determine which files to download based on quantization
-        let files_to_download = match model_info.quantization {
+        let files_to_download = if is_gigaam(model_name) {
+            gigaam::FILES.iter().map(|(f, _)| *f).collect::<Vec<_>>()
+        } else { match model_info.quantization {
             QuantizationType::Int8 => vec![
                 "encoder-model.int8.onnx",
                 "decoder_joint-model.int8.onnx",
@@ -612,7 +666,7 @@ impl ParakeetEngine {
                 "nemo128.onnx",
                 "vocab.txt",
             ],
-        };
+        } };
 
         // Create model directory
         let model_dir = &model_info.path;
@@ -645,7 +699,9 @@ impl ParakeetEngine {
 
         // Calculate total download size for weighted progress
         // Note: These are approximate sizes based on HuggingFace repo inspection
-        let file_sizes: std::collections::HashMap<&str, u64> = match model_info.quantization {
+        let file_sizes: std::collections::HashMap<&str, u64> = if is_gigaam(model_name) {
+            gigaam::FILES.iter().cloned().collect()
+        } else { match model_info.quantization {
             QuantizationType::Int8 => {
                 if model_name.contains("-v2-") {
                     // V2 model sizes
@@ -674,7 +730,7 @@ impl ParakeetEngine {
                     ("vocab.txt", 93_900u64),                                  // 93.9 KB
                 ].iter().cloned().collect()
             }
-        };
+        } };
 
         // Calculate total expected download size
         let total_size_bytes: u64 = files_to_download.iter()

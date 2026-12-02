@@ -602,3 +602,121 @@ pub async fn open_parakeet_models_folder() -> Result<(), String> {
     log::info!("Opened Parakeet models folder: {}", folder_path);
     Ok(())
 }
+
+/// Что делать при запуске для перехода на GigaAM v4 (чистая логика - для проверок).
+#[derive(Debug, PartialEq)]
+pub enum MigrationStep {
+    /// Ничего: прежней модели нет (новый пользователь - модель ставит знакомство) или выбран не встроенный движок.
+    Nothing,
+    /// GigaAM нет - скачать (запись пока идёт на прежней модели).
+    Download,
+    /// GigaAM готова - переключить настройку и удалить прежнюю модель.
+    Switch,
+}
+
+pub fn migration_step(legacy_on_disk: bool, provider: Option<&str>, gigaam: Option<&ModelStatus>, downloading: bool) -> MigrationStep {
+    if !legacy_on_disk || !matches!(provider, None | Some("") | Some("parakeet")) {
+        return MigrationStep::Nothing;
+    }
+    match gigaam {
+        Some(ModelStatus::Available) => MigrationStep::Switch,
+        _ if downloading => MigrationStep::Nothing,
+        _ => MigrationStep::Download,
+    }
+}
+
+/// Переход на GigaAM v4 (0.4.16, Geo 02.12.2026: «паркет больше не нужен»). У кого на диске прежняя модель Parakeet,
+/// GigaAM скачивается сама (с полоской загрузки, как при знакомстве); пока она качается, запись идёт на старой модели.
+/// Когда GigaAM готова - настройка распознавания переключается на неё, Parakeet удаляется (670 МБ). Если что-то не вышло -
+/// повтор при следующем запуске. Пользователя, который выбрал Whisper или облачное распознавание, не трогаем.
+pub async fn migrate_to_gigaam<R: Runtime>(app: AppHandle<R>) {
+    if let Err(e) = parakeet_init().await {
+        log::warn!("[gigaam] движок не запустился: {}", e);
+        return;
+    }
+    let Some(engine) = PARAKEET_ENGINE.lock().ok().and_then(|g| g.as_ref().cloned()) else { return };
+    let Some(state) = app.try_state::<crate::state::AppState>() else {
+        log::warn!("[gigaam] база ещё не готова - переход при следующем запуске");
+        return;
+    };
+    let pool = state.db_manager.pool().clone();
+    let models = match engine.discover_models().await {
+        Ok(m) => m,
+        Err(e) => {
+            log::warn!("[gigaam] не прочитать модели: {}", e);
+            return;
+        }
+    };
+    let legacy: Vec<ModelInfo> =
+        models.iter().filter(|m| crate::parakeet_engine::is_legacy_parakeet(&m.name) && m.path.exists()).cloned().collect();
+    let config = crate::database::repositories::setting::SettingsRepository::get_transcript_config(&pool).await.ok().flatten();
+    let provider = config.as_ref().map(|c| c.provider.clone());
+    let gigaam = models.iter().find(|m| m.name == crate::parakeet_engine::GIGAAM_MODEL).map(|m| m.status.clone());
+    let downloading = engine.active_downloads.read().await.contains(crate::parakeet_engine::GIGAAM_MODEL);
+    let step = migration_step(!legacy.is_empty(), provider.as_deref(), gigaam.as_ref(), downloading);
+    log::info!("[gigaam] переход: прежних моделей на диске {}, движок {:?}, GigaAM {:?} -> {:?}", legacy.len(), provider, gigaam, step);
+    match step {
+        MigrationStep::Nothing => return,
+        MigrationStep::Download => {
+            if let Err(e) = parakeet_download_model(app.clone(), crate::parakeet_engine::GIGAAM_MODEL.to_string()).await {
+                log::warn!("[gigaam] не скачалась ({}) - запись идёт на прежней модели, повтор при следующем запуске", e);
+                return;
+            }
+            let ready = engine.discover_models().await.ok().map_or(false, |m| {
+                m.iter().any(|x| x.name == crate::parakeet_engine::GIGAAM_MODEL && matches!(x.status, ModelStatus::Available))
+            });
+            if !ready {
+                log::warn!("[gigaam] скачалась, но не прошла проверку - повтор при следующем запуске");
+                return;
+            }
+        }
+        MigrationStep::Switch => {}
+    }
+    if let Err(e) = crate::database::repositories::setting::SettingsRepository::save_transcript_config(
+        &pool,
+        "parakeet",
+        crate::parakeet_engine::GIGAAM_MODEL,
+    )
+    .await
+    {
+        log::warn!("[gigaam] настройка не переключилась: {}", e);
+        return;
+    }
+    log::info!("[gigaam] распознавание переключено на GigaAM v4");
+    // Прежняя модель: если она сейчас загружена (идёт запись) - удалим при следующем запуске.
+    let loaded = engine.get_current_model().await;
+    for m in legacy {
+        if loaded.as_deref() == Some(m.name.as_str()) {
+            log::info!("[gigaam] {} сейчас в работе - удалю при следующем запуске", m.name);
+            continue;
+        }
+        match engine.delete_model(&m.name).await {
+            Ok(_) => log::info!("[gigaam] прежняя модель {} удалена", m.name),
+            Err(e) => log::warn!("[gigaam] прежнюю модель {} не удалить: {}", m.name, e),
+        }
+    }
+    let _ = app.emit("transcription-model-switched", serde_json::json!({ "model": crate::parakeet_engine::GIGAAM_MODEL }));
+    crate::tray::update_tray_menu(&app);
+}
+
+#[cfg(test)]
+mod migration_tests {
+    use super::*;
+
+    #[test]
+    fn migration_plan() {
+        let ok = ModelStatus::Available;
+        let missing = ModelStatus::Missing;
+        // Новый пользователь: прежней модели нет - ничего (GigaAM ставит знакомство).
+        assert_eq!(migration_step(false, Some("parakeet"), Some(&missing), false), MigrationStep::Nothing);
+        // Обновился: Parakeet на диске, GigaAM нет - скачать; уже качается - ждать.
+        assert_eq!(migration_step(true, Some("parakeet"), Some(&missing), false), MigrationStep::Download);
+        assert_eq!(migration_step(true, None, None, false), MigrationStep::Download);
+        assert_eq!(migration_step(true, Some("parakeet"), Some(&missing), true), MigrationStep::Nothing);
+        // GigaAM готова - переключить и убрать старое.
+        assert_eq!(migration_step(true, Some("parakeet"), Some(&ok), false), MigrationStep::Switch);
+        // Выбран Whisper или облако - не трогаем.
+        assert_eq!(migration_step(true, Some("localWhisper"), Some(&missing), false), MigrationStep::Nothing);
+        assert_eq!(migration_step(true, Some("deepgram"), Some(&ok), false), MigrationStep::Nothing);
+    }
+}
