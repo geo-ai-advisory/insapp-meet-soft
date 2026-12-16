@@ -2,27 +2,16 @@
 
 import { motion } from 'framer-motion';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
-import { useEffect, useState } from 'react';
+import { useRecordingClock } from '@/hooks/useRecordingClock';
 
 interface RecordingStatusBarProps {
   isPaused?: boolean;
 }
 
 export const RecordingStatusBar: React.FC<RecordingStatusBarProps> = ({ isPaused = false }) => {
-  // Get recording duration from backend-synced context (in seconds)
-  // Backend polls every 500ms, providing smooth updates
-  const { activeDuration, isRecording } = useRecordingState();
-
-  // Display state synced from backend
-  const [displaySeconds, setDisplaySeconds] = useState(0);
-
-  // Sync with backend duration when it changes (handles refresh/navigation)
-  useEffect(() => {
-    if (activeDuration !== null) {
-      // Round to nearest second to avoid decimal issues
-      setDisplaySeconds(Math.floor(activeDuration));
-    }
-  }, [activeDuration]);
+  // Длительность - общий таймер записи (в контексте записи её больше нет, см. RecordingStateContext).
+  const { isRecording } = useRecordingState();
+  const { elapsed: displaySeconds } = useRecordingClock(isRecording);
 
   const formatDuration = (seconds: number): string => {
     const mins = Math.floor(seconds / 60);

@@ -12,6 +12,7 @@
  *   ?dev_screen=recording - запись уже идёт (с репликами из эталона);
  *   ?dev_screen=save      - сразу окно «Сохранить встречу»;
  *   ?dev_empty=1          - встреч нет (пустое состояние);
+ *   ?dev_jobs=0           - без готовящегося резюме (главный экран в покое);
  *   ?dev_claude=out|ready|nocli|codex - состояние входа в Claude; ?dev_fail=1 - резюме с ошибкой.
  *
  * В консоли браузера:
@@ -279,7 +280,8 @@ export function installDevTauriMock() {
 
   demo = qs('dev_empty') === '1' ? [] : buildDemo();
   // «Ретро спринта» - резюме готовится (статус-волна в списке).
-  if (findMeeting('demo-4')) devJobs['demo-4'] = Date.now() - 65 * 1000;
+  // ?dev_jobs=0 - без готовящегося резюме (замер нагрузки главного экрана в покое).
+  if (findMeeting('demo-4') && qs('dev_jobs') !== '0') devJobs['demo-4'] = Date.now() - 65 * 1000;
   // ?dev_screen=recording - запись уже идёт, реплики из эталона уже распознаны.
   if (qs('dev_screen') === 'recording') {
     devRec.on = true;

@@ -1,15 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Pause, Play } from "lucide-react";
 import { formatClock } from "@/lib/meetingFormat";
-
-interface RecState {
-  is_recording: boolean;
-  is_paused: boolean;
-  active_duration: number | null;
-}
+import { useRecordingClock } from "@/hooks/useRecordingClock";
 
 /**
  * Плавающий индикатор записи («пилюля»). Standalone-окно поверх всех приложений.
@@ -21,13 +16,13 @@ interface RecState {
  *
  * Логика прежняя:
  *  - Окно создаётся/закрывается из Rust по реальному состоянию записи (см. recording_indicator.rs).
- *  - Таймер и пауза читаются из get_recording_state (active_duration без пауз).
+ *  - Таймер и пауза - общий useRecordingClock (как на главном экране): секунды считаются на месте,
+ *    сверка с движком раз в 5 с и сразу по событиям паузы. Раньше окно опрашивало движок каждые 0,5 с.
  *  - ПАУЗА и СТОП шлют событие в главное окно (recording_indicator_toggle_pause / recording_indicator_stop),
  *    где отрабатывает ТОТ ЖЕ путь, что и у основного UI.
  */
 export default function RecordingIndicatorPage() {
-  const [elapsed, setElapsed] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const { elapsed, paused } = useRecordingClock(true);
   const stoppingRef = useRef(false);
 
   useEffect(() => {
@@ -39,19 +34,7 @@ export default function RecordingIndicatorPage() {
       #__next, body > div { background: transparent !important; height: 100vh; }
     `;
     document.head.appendChild(styleEl);
-
-    let alive = true;
-    const poll = async () => {
-      try {
-        const s = await invoke<RecState>("get_recording_state");
-        if (!alive) return;
-        setElapsed(Math.floor(s?.active_duration ?? 0));
-        setPaused(!!s?.is_paused);
-      } catch (_) { /* окно живёт только во время записи */ }
-    };
-    poll();
-    const id = setInterval(poll, 500);
-    return () => { alive = false; clearInterval(id); try { document.head.removeChild(styleEl); } catch (_) {} };
+    return () => { try { document.head.removeChild(styleEl); } catch (_) {} };
   }, []);
 
   const handleStop = async () => {

@@ -29,6 +29,7 @@ import { ImportDialogProvider } from '@/contexts/ImportDialogContext'
 import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
 import { installDevTauriMock } from '@/lib/devMock'
 import { installTheme, THEME_BOOT_SCRIPT } from '@/lib/theme'
+import { installHiddenPause } from '@/lib/hiddenPause'
 import { SummaryJobToasts } from '@/components/SummaryJobToasts'
 import { ClaudeLoginDialog } from '@/components/ClaudeLoginDialog'
 
@@ -38,6 +39,8 @@ if (typeof window !== 'undefined') {
   installDevTauriMock();
   // Тема оформления (светлая / тёмная / как в системе) - до первого рендера React.
   installTheme();
+  // Окно скрыто или свёрнуто - анимации на паузе (lib/hiddenPause.ts).
+  installHiddenPause();
 }
 
 

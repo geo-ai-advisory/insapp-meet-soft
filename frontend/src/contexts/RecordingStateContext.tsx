@@ -25,12 +25,12 @@ export enum RecordingStatus {
   ERROR = 'error'                         // Error occurred
 }
 
+// Длительности записи здесь нет: она меняется каждую секунду, и каждое изменение перерисовывало бы
+// всех подписчиков (главный экран, левую панель, расшифровку). Таймер - hooks/useRecordingClock.
 interface RecordingState {
   isRecording: boolean;           // Is a recording session active
   isPaused: boolean;              // Is the recording paused
   isActive: boolean;              // Is actively recording (recording && !paused)
-  recordingDuration: number | null;  // Total duration including pauses
-  activeDuration: number | null;     // Active recording time (excluding pauses)
 
   // NEW: Lifecycle status
   status: RecordingStatus;
@@ -62,8 +62,6 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
     isRecording: false,
     isPaused: false,
     isActive: false,
-    recordingDuration: null,
-    activeDuration: null,
     status: RecordingStatus.IDLE,  // NEW: Initialize with IDLE status
     statusMessage: undefined,       // NEW: No message initially
   });
@@ -83,21 +81,20 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
 
   /**
    * Sync recording state with backend
-   * Called on mount (fixes refresh desync) and periodically while recording
+   * Called on mount (fixes refresh desync) and periodically while recording.
+   * Возвращает «идёт ли запись» (null - движок не ответил).
    */
-  const syncWithBackend = async () => {
+  const syncWithBackend = async (): Promise<boolean | null> => {
     try {
       const b = await recordingService.getRecordingState();
 
       // Ре-рендерим ТОЛЬКО если что-то реально изменилось. Иначе тихий опрос
-      // дёргал бы всё дерево каждый тик (на паузе значения те же).
+      // дёргал бы всё дерево каждый тик.
       setState(prev => {
         if (
           prev.isRecording === b.is_recording &&
           prev.isPaused === b.is_paused &&
-          prev.isActive === b.is_active &&
-          prev.recordingDuration === b.recording_duration &&
-          prev.activeDuration === b.active_duration
+          prev.isActive === b.is_active
         ) {
           return prev;
         }
@@ -106,27 +103,30 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
           isRecording: b.is_recording,
           isPaused: b.is_paused,
           isActive: b.is_active,
-          recordingDuration: b.recording_duration,
-          activeDuration: b.active_duration,
         };
       });
+      return b.is_recording;
     } catch (error) {
       console.error('[RecordingStateContext] Failed to sync with backend:', error);
       // Don't update state on error - keep current state
+      return null;
     }
   };
 
   /**
    * Start polling backend state (called when recording starts)
+   * Старт, стоп, пауза и продолжение приходят событиями движка - опрос только страховка
+   * на случай пропущенного события: раз в 5 с и только при видимом окне (Geo 09.12: интерфейс
+   * не должен грузить процессор). Раньше - каждую секунду вместе с длительностью.
    */
   const startPolling = () => {
     if (pollingIntervalRef.current) {
       clearInterval(pollingIntervalRef.current);
     }
 
-    // 1000ms достаточно для счётчика длительности (он в секундах). 500ms давало
-    // 2 обращения к backend в секунду и лишние ре-рендеры -> подёргивание.
-    pollingIntervalRef.current = setInterval(syncWithBackend, 1000);
+    pollingIntervalRef.current = setInterval(() => {
+      if (document.visibilityState !== 'hidden') syncWithBackend();
+    }, 5000);
   };
 
   /**
@@ -184,8 +184,6 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
               isRecording: false,
               isPaused: false,
               isActive: false,
-              recordingDuration: null,
-              activeDuration: null,
             };
           });
           stopPolling();
@@ -235,7 +233,10 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
    */
   useEffect(() => {
     console.log('[RecordingStateContext] Initial mount - syncing with backend');
-    syncWithBackend();
+    // Окно перезагрузили посреди записи - страховочный опрос нужен и без события старта.
+    syncWithBackend().then((recording) => {
+      if (recording) startPolling();
+    });
   }, []);
 
   // NEW: Computed helpers from status

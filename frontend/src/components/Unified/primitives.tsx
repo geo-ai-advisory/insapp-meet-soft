@@ -5,45 +5,54 @@
  * круглые аватары с инициалами, точка записи, «уровни» звука, разделитель «·».
  */
 
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
-/** Волнистый прогресс (M3 Expressive): волна до p*w, потом ровный трек и точка-стоп. run - волна «течёт». */
+/**
+ * Волнистый прогресс (M3 Expressive): волна до p*w, потом ровный трек и точка-стоп. run - волна «течёт».
+ *
+ * Волна рисуется один раз и не перерисовывается: SVG с запасом в два периода слева лежит в обёртке
+ * шириной ровно в один период, и бег - это сдвиг обёртки на свою ширину (transform у HTML-элемента,
+ * его WebKit двигает видеокартой). Раньше анимировался transform у пути внутри SVG - WebKit
+ * перерисовывал SVG каждый кадр: одна маленькая волна «резюме готовится» в списке брала ~20% ядра.
+ * Обрезка по прогрессу - обычный overflow: hidden со скруглением (как прежний clipPath с rx = sw/2).
+ */
 export function Wave({
   w, h = 10, p = 1, amp = 2, half = 4, sw = 2.4, track = true, run = true, dot = true, className = '',
 }: {
   w: number; h?: number; p?: number; amp?: number; half?: number; sw?: number;
   track?: boolean; run?: boolean; dot?: boolean; className?: string;
 }) {
-  const rid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const cid = `imw${rid}`;
   const y = h / 2;
   const pp = Math.max(0, Math.min(1, p));
   const xe = Math.max(sw, pp * w);
-  const start = -4 * half;
-  const n = Math.floor((xe - start) / half) + 6;
-  const d = `M${start.toFixed(1)} ${y.toFixed(1)} q${(half / 2).toFixed(2)} ${(-amp * 2).toFixed(2)} ${half.toFixed(2)} 0` + ` t${half.toFixed(2)} 0`.repeat(n);
+  const period = 2 * half;
+  const lead = 2 * period; // запас слева: при сдвиге на период слева не появляется пустота
+  const n = Math.ceil((lead + xe) / half) + 4;
+  const pathW = Number(((n + 1) * half).toFixed(2)); // путь от 0 до (n + 1) * half
+  const d = `M0 ${y.toFixed(1)} q${(half / 2).toFixed(2)} ${(-amp * 2).toFixed(2)} ${half.toFixed(2)} 0` + ` t${half.toFixed(2)} 0`.repeat(n);
   const gap = 4;
   const x1 = xe + gap;
   const x2 = w - (sw / 2 + (dot ? 4 : 0));
   return (
-    <svg className={`block overflow-visible ${className}`} width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
-      <defs>
-        <clipPath id={cid}><rect x="0" y="0" width={xe.toFixed(1)} height={h} rx={(sw / 2).toFixed(1)} /></clipPath>
-      </defs>
-      <g clipPath={`url(#${cid})`}>
-        <path
-          className={run ? 'im-wave-run' : undefined}
-          style={{ ['--hw' as any]: `${(2 * half).toFixed(2)}px` }}
-          d={d} fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round"
-        />
-      </g>
-      {track && pp < 1 && x2 > x1 && (
-        <path d={`M${x1.toFixed(1)} ${y.toFixed(1)}H${x2.toFixed(1)}`} stroke="var(--im-data-t)" fill="none" strokeWidth={sw} strokeLinecap="round" />
+    <span className={`relative block flex-none ${className}`} style={{ width: w, height: h }} aria-hidden="true">
+      <span className="absolute left-0 top-0 block overflow-hidden" style={{ width: xe, height: h, borderRadius: sw / 2 }}>
+        <span className={`absolute top-0 block ${run ? 'im-wave-run' : ''}`} style={{ left: -lead, width: period, height: h }}>
+          <svg className="block" width={pathW} height={h} viewBox={`0 0 ${pathW} ${h}`}>
+            <path d={d} fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" />
+          </svg>
+        </span>
+      </span>
+      {track && pp < 1 && (
+        <svg className="absolute left-0 top-0 block overflow-visible" width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+          {x2 > x1 && (
+            <path d={`M${x1.toFixed(1)} ${y.toFixed(1)}H${x2.toFixed(1)}`} stroke="var(--im-data-t)" fill="none" strokeWidth={sw} strokeLinecap="round" />
+          )}
+          {dot && (
+            <circle cx={(w - sw / 2 - 0.2).toFixed(1)} cy={y.toFixed(1)} r={(sw / 2 + 0.1).toFixed(2)} fill="currentColor" />
+          )}
+        </svg>
       )}
-      {track && pp < 1 && dot && (
-        <circle cx={(w - sw / 2 - 0.2).toFixed(1)} cy={y.toFixed(1)} r={(sw / 2 + 0.1).toFixed(2)} fill="currentColor" />
-      )}
-    </svg>
+    </span>
   );
 }
 

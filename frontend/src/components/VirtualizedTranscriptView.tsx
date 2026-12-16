@@ -208,14 +208,21 @@ const MessageRow = memo(function MessageRow({
     );
 });
 
-/** Индикатор «Слушаю…»: живая форма перетекает печенька -> клевер. */
+/**
+ * Индикатор «Слушаю…»: живая форма перетекает печенька -> клевер.
+ * Две неподвижные формы под общим поворотом, одна плавно сменяет другую (только transform и opacity -
+ * анимация clip-path перерисовывала форму каждый кадр, см. .im-morph в globals.css).
+ */
 function ListeningPill({ paused, className = 'self-start' }: { paused: boolean; className?: string }) {
     return (
         <div
             className={`inline-flex h-[38px] flex-none items-center gap-2.5 rounded-[19px] bg-im-bub pl-[11px] pr-4 text-[13.5px] text-im-mut ${paused ? 'im-paused' : ''} ${className}`}
             aria-live="polite"
         >
-            <i className="im-morph im-sh-cookie9 block h-[18px] w-[18px] bg-im-acc" aria-hidden="true" />
+            <i className="im-morph block h-[18px] w-[18px] flex-none text-im-acc" aria-hidden="true">
+                <i className="im-sh-cookie9" />
+                <i className="im-sh-clover4" />
+            </i>
             {paused ? 'Запись на паузе' : 'Слушаю…'}
         </div>
     );
