@@ -7,7 +7,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { Transcript } from '@/types';
-import { LIVE_SPEAKER_NAMES_KEY, pickLiveNamesToSave, readLiveAutoKeys, resetLiveSpeakerNames } from '@/hooks/useSpeakerNames';
+import { LIVE_SPEAKER_NAMES_KEY, pickLiveNamesToSave, readLiveAutoKeys, readLiveRejected, resetLiveSpeakerNames } from '@/hooks/useSpeakerNames';
 
 export interface SaveMeetingRequest {
   meetingTitle: string;
@@ -68,17 +68,29 @@ export class StorageService {
         const raw = sessionStorage.getItem(LIVE_SPEAKER_NAMES_KEY);
         const map: Record<string, string> = raw ? JSON.parse(raw) : {};
         if (Object.keys(map).length > 0) {
-          // Сохранение уже подписало собеседников по голосу всей записи - эти имена знаем,
-          // чтобы угаданные в начале записи их не перебили.
+          // Сохранение уже подписало собеседников по голосу всей записи - угаданные во время записи
+          // имена не переносим (решает это узнавание, см. pickLiveNamesToSave), а его имена знаем,
+          // чтобы снять те, от которых пользователь отказался во время записи.
           let saved: Record<string, string> = {};
           try { saved = (await invoke<Record<string, string>>('api_get_speaker_names', { meetingId })) || {}; } catch { /* имён нет */ }
-          const toSave = pickLiveNamesToSave(map, readLiveAutoKeys(), saved);
+          const toSave = pickLiveNamesToSave(map, readLiveAutoKeys());
           for (const [key, name] of toSave) {
             await invoke('api_set_speaker_name', { meetingId, speakerKey: key, displayName: name });
           }
+          // Имя, от которого отказались во время записи (узнавание подставило коллегу, а говорил другой
+          // человек), снимаем, если при сохранении узнавание по всей записи подставило его снова.
+          const rejected = readLiveRejected();
+          const kept = new Set(toSave.map(([k]) => k));
+          let removed = 0;
+          for (const [key, name] of Object.entries(saved)) {
+            if (!kept.has(key) && rejected.includes(name.trim().toLowerCase())) {
+              await invoke('api_set_speaker_name', { meetingId, speakerKey: key, displayName: '' });
+              removed += 1;
+            }
+          }
           // Перезаливаем встречу на сервер - чтобы в дашборде и по ссылке
           // «Поделиться» были имена, а не автоподписи.
-          if (toSave.length > 0 && !skipServerUpload) {
+          if ((toSave.length > 0 || removed > 0) && !skipServerUpload) {
             try { await invoke('insapp_upload_meeting_by_id', { meetingId }); } catch { /* уедет позже */ }
           }
         }

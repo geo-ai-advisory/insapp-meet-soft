@@ -97,16 +97,16 @@ fn spawn_live_relabel<R: Runtime>(app: AppHandle<R>) {
                 Vec::new()
             };
             // Узнали коллег по голосу - окно записи подставит имена тем, кого ещё не назвали.
+            // Список полный (full): угаданное раньше имя, которого в нём больше нет, окно снимает -
+            // голос номера перестал совпадать с коллегой (Geo 10.12). Шлём каждую проверку, и пустой.
             let known = tauri::async_runtime::spawn_blocking(crate::audio::diarization::recognize_live)
                 .await
                 .unwrap_or_default();
-            if !known.is_empty() {
-                let items: Vec<serde_json::Value> = known
-                    .iter()
-                    .map(|(n, name, sim)| serde_json::json!({ "speaker": format!("system_{}", n), "name": name, "score": sim }))
-                    .collect();
-                let _ = app.emit("speakers-recognized", serde_json::json!({ "items": items }));
-            }
+            let items: Vec<serde_json::Value> = known
+                .iter()
+                .map(|(n, name, sim)| serde_json::json!({ "speaker": format!("system_{}", n), "name": name, "score": sim }))
+                .collect();
+            let _ = app.emit("speakers-recognized", serde_json::json!({ "items": items, "full": true }));
             if changes.is_empty() {
                 continue;
             }

@@ -27,14 +27,6 @@ enum Rule {
     NewPinned,
 }
 
-fn unit(mut v: Vec<f32>) -> Vec<f32> {
-    let n = v.iter().map(|x| x * x).sum::<f32>().sqrt();
-    if n > 0.0 {
-        v.iter_mut().for_each(|x| *x /= n);
-    }
-    v
-}
-
 fn same(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
 }
@@ -92,7 +84,7 @@ impl Window {
 }
 
 struct Meeting {
-    profiles: Vec<(String, Vec<f32>)>,
+    profiles: Vec<voices::VoiceProfile>,
     segs: Vec<(String, f64, f64)>,
     /// Кто это на самом деле (имя метки в сохранённой встрече; None - метка без имени).
     truth_of: HashMap<i64, Option<String>>,
@@ -154,7 +146,7 @@ async fn load(db: &str, meeting: &str) -> Meeting {
     .fetch_all(&ppool)
     .await
     .unwrap();
-    let mut by: BTreeMap<String, (String, Vec<f32>)> = BTreeMap::new();
+    let mut by: BTreeMap<String, (String, Vec<(Vec<f32>, f32)>)> = BTreeMap::new();
     for (name, blob, sec) in rows {
         let shown = name.trim().to_string();
         let key = shown.to_lowercase();
@@ -162,11 +154,10 @@ async fn load(db: &str, meeting: &str) -> Meeting {
             continue;
         }
         let c: Vec<f32> = blob.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
-        let w = (sec as f32).min(600.0);
-        let e = by.entry(key).or_insert_with(|| (shown.clone(), vec![0.0; c.len()]));
-        e.1.iter_mut().zip(&c).for_each(|(s, x)| *s += x * w);
+        by.entry(key).or_insert_with(|| (shown.clone(), Vec::new())).1.push((c, (sec as f32).min(600.0)));
     }
-    let profiles: Vec<(String, Vec<f32>)> = by.into_values().map(|(n, s)| (n, unit(s))).collect();
+    // Как в приложении (voices::load_profiles): свой порог у каждого, чужие встречи под именем - мимо.
+    let profiles: Vec<voices::VoiceProfile> = by.into_values().filter_map(|(n, s)| voices::build_profile(&n, s)).collect();
     let segs: Vec<(String, f64, f64)> = sqlx::query_as::<_, (Option<String>, Option<f64>, Option<f64>)>(
         "SELECT speaker, audio_start_time, audio_end_time FROM transcripts WHERE meeting_id = ? ORDER BY audio_start_time",
     )

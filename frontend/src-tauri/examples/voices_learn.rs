@@ -16,11 +16,11 @@ async fn main() {
     println!("выучено встреч: {} за {} с", n, t.elapsed().as_secs());
     let profiles = voices::load_profiles(&pool).await;
     println!("голосов коллег: {}", profiles.len());
-    for (i, (na, pa)) in profiles.iter().enumerate() {
+    for (i, pa) in profiles.iter().enumerate() {
         let near = profiles.iter().enumerate().filter(|(j, _)| *j != i)
-            .map(|(_, (nb, pb))| (pa.iter().zip(pb).map(|(x, y)| x * y).sum::<f32>(), nb.as_str()))
+            .map(|(_, pb)| (pa.center.iter().zip(&pb.center).map(|(x, y)| x * y).sum::<f32>(), pb.name.as_str()))
             .fold((f32::MIN, ""), |b, x| if x.0 > b.0 { x } else { b });
-        println!("  {:24} ближайший другой голос: {} ({:.2})", na, near.1, near.0);
+        println!("  {:24} порог {:.2}, ближайший другой голос: {} ({:.2})", pa.name, pa.min_sim, near.1, near.0);
     }
     let Some(lab) = a.get(3) else { return };
     let manifest: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(format!("{}/manifest.json", lab)).unwrap()).unwrap();
@@ -41,7 +41,7 @@ async fn main() {
             recs.push(diarization::GuestRecord { at: st, dur: (en - st) as f32, emb: Some(e), live: 0 });
         }
         if recs.len() < 3 { continue; }
-        let labels = diarization::final_relabel(&recs);
+        let labels = diarization::final_relabel(&recs, &Default::default());
         let vs = diarization::voices_of(&recs, &labels);
         let found = voices::match_profiles(&vs, &profiles);
         if !found.is_empty() {

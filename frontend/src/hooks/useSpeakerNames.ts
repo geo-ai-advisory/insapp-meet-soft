@@ -30,28 +30,49 @@ function writeLiveAutoKeys(keys: string[]) {
 }
 
 /**
- * Какие имена из записи переносить в сохранённую встречу.
- * Имя, данное пользователем, - всегда. Имя, угаданное по голосу во время записи, - только если
- * окончательное узнавание при сохранении этого собеседника не назвало и такого имени во встрече ещё
- * нет. Geo 28.10: в начале записи номер 1 узнался по голосу как коллега, потом разметка отдала этот
- * номер гостю со стороны партнёра; при сохранении приложение верно узнало гостя (0.90), но перенос живых
- * имён перезаписал его именем коллеги - во встрече стало два одинаковых имени, резюме приписало чужие слова.
+ * Имена, от которых пользователь отказался во время записи: узнавание по голосу подставило коллегу, а говорит
+ * другой человек (Geo 09.12: гость со стороны партнёра узнался как коллега - голоса похожи). До конца записи
+ * узнавание это имя больше никому не подставляет; угаданное так при сохранении снимается (storageService).
+ * Хранится в нижнем регистре.
  */
-export function pickLiveNamesToSave(
-  live: Record<string, string>,
-  autoKeys: string[],
-  saved: Record<string, string>,
-): [string, string][] {
-  const auto = new Set(autoKeys);
-  const used = new Set(Object.values(saved).map((n) => n.trim().toLowerCase()));
-  const out: [string, string][] = [];
-  for (const [key, name] of Object.entries(live)) {
-    if (!name.trim()) continue;
-    if (auto.has(key) && (saved[key] || used.has(name.trim().toLowerCase()))) continue;
-    out.push([key, name]);
-    used.add(name.trim().toLowerCase());
+export const LIVE_SPEAKER_REJECTED_KEY = 'insapp_live_speaker_names_rejected';
+
+export function readLiveRejected(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const v = JSON.parse(sessionStorage.getItem(LIVE_SPEAKER_REJECTED_KEY) || '[]');
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
   }
-  return out;
+}
+
+function writeLiveRejected(names: string[]) {
+  try { sessionStorage.setItem(LIVE_SPEAKER_REJECTED_KEY, JSON.stringify(Array.from(new Set(names)))); } catch { /* без памяти отказа узнавание может подставить имя снова */ }
+}
+
+/**
+ * Пользователь переименовал номер во время записи. Было угаданное по голосу имя и стало другое - угаданное
+ * запоминаем как отказ (rejected); вернул отказанное имя сам - отказ снимается.
+ */
+export function rejectOnRename(rejected: string[], prev: string | undefined, wasAuto: boolean, next: string): string[] {
+  const low = (x: string) => x.trim().toLowerCase();
+  let out = rejected.filter((r) => r !== low(next));
+  if (wasAuto && prev && prev.trim() && low(prev) !== low(next)) out = [...out, low(prev)];
+  return Array.from(new Set(out));
+}
+
+/**
+ * Какие имена из записи переносить в сохранённую встречу.
+ * Имя, данное пользователем, - всегда. Имя, угаданное по голосу во время записи, - нет: при сохранении
+ * приложение узнаёт голоса заново по всей записи и подписывает тех, кого узнало уверенно, - решает оно.
+ * Geo 28.10: живое угаданное имя перезаписало верное узнавание при сохранении. Geo 10.12: гость со стороны
+ * партнёра во время записи узнался как коллега - угаданное имя переносилось во встречу,
+ * даже когда узнавание по всей записи его не подтверждало, и резюме приписывало слова гостя коллеге.
+ */
+export function pickLiveNamesToSave(live: Record<string, string>, autoKeys: string[]): [string, string][] {
+  const auto = new Set(autoKeys);
+  return Object.entries(live).filter(([key, name]) => name.trim() && !auto.has(key));
 }
 
 /**
@@ -61,12 +82,16 @@ export function pickLiveNamesToSave(
  * меняется, имя узнано у другого номера - переезжает туда. Geo 28.10: на 35-й минуте номер узнался
  * как коллега, потом разметка отдала номер гостю со стороны партнёра, и до конца встречи гость шёл
  * под именем коллеги - узнавание видело ошибку, но подставленное имя больше не менялось.
+ * full - пришёл полный список узнанных сейчас: угаданное имя, которого в нём у этого номера больше нет,
+ * снимается (голос номера перестал совпадать с коллегой - Geo 10.12).
  * Возвращает новые имена и номера с угаданными именами; null - ничего не изменилось.
  */
 export function applyRecognized(
   names: Record<string, string>,
   autoKeys: string[],
   items: { speaker: string; name: string }[],
+  rejected: string[] = [],
+  full: boolean = false,
 ): { names: Record<string, string>; auto: string[] } | null {
   const auto = new Set(autoKeys);
   const next = { ...names };
@@ -75,6 +100,8 @@ export function applyRecognized(
   for (const it of items) {
     const name = (it.name || '').trim();
     if (!it.speaker || !name) continue;
+    // Это имя пользователь уже исправил в этой записи - узнавание его больше не подставляет.
+    if (rejected.some((r) => same(r, name))) continue;
     const cur = next[it.speaker];
     if (cur && (!auto.has(it.speaker) || same(cur, name))) continue;
     const holder = Object.keys(next).find((k) => k !== it.speaker && same(next[k], name));
@@ -86,6 +113,17 @@ export function applyRecognized(
     next[it.speaker] = name;
     auto.add(it.speaker);
     changed = true;
+  }
+  if (full) {
+    const want = new Map<string, string>();
+    for (const it of items) if (it.speaker && (it.name || '').trim()) want.set(it.speaker, it.name.trim());
+    for (const k of Array.from(auto)) {
+      const w = want.get(k);
+      if (w && next[k] !== undefined && same(next[k], w)) continue;
+      if (next[k] !== undefined) delete next[k];
+      auto.delete(k);
+      changed = true;
+    }
   }
   return changed ? { names: next, auto: Array.from(auto) } : null;
 }
@@ -99,6 +137,7 @@ export function resetLiveSpeakerNames() {
   try {
     sessionStorage.removeItem(LIVE_SPEAKER_NAMES_KEY);
     sessionStorage.removeItem(LIVE_SPEAKER_AUTO_KEY);
+    sessionStorage.removeItem(LIVE_SPEAKER_REJECTED_KEY);
   } catch { /* нет хранилища - нечего чистить */ }
 }
 
@@ -177,18 +216,20 @@ export function useSpeakerNames(meetingId?: string, enabled: boolean = true): Sp
   }, [meetingId, enabled]);
 
   // Голоса коллег: во время записи приложение раз в 10 с узнаёт собеседников по голосам из
-  // прошлых встреч (имя, данное человеку раньше) и присылает имена (см. applyRecognized).
+  // прошлых встреч (имя, данное человеку раньше) и присылает полный список узнанных: новые имена
+  // подставляются, переставшие совпадать - снимаются (см. applyRecognized).
   useEffect(() => {
     if (!enabled || meetingId) return;
     let unlisten: (() => void) | undefined;
     let alive = true;
     import('@tauri-apps/api/event')
       .then(({ listen }) =>
-        listen<{ items: { speaker: string; name: string }[] }>('speakers-recognized', (event) => {
+        listen<{ items: { speaker: string; name: string }[]; full?: boolean }>('speakers-recognized', (event) => {
           const items = event.payload?.items || [];
-          if (items.length === 0) return;
+          const full = !!event.payload?.full;
+          if (items.length === 0 && !full) return;
           // Имена - из сессии: туда же сразу пишет переименование (saveName).
-          const res = applyRecognized(readLiveNames(), readLiveAutoKeys(), items);
+          const res = applyRecognized(readLiveNames(), readLiveAutoKeys(), items, readLiveRejected(), full);
           if (!res) return;
           try {
             sessionStorage.setItem(LIVE_SPEAKER_NAMES_KEY, JSON.stringify(res.names));
@@ -229,10 +270,13 @@ export function useSpeakerNames(meetingId?: string, enabled: boolean = true): Sp
         try {
           const raw = sessionStorage.getItem(LIVE_SPEAKER_NAMES_KEY);
           const map: Record<string, string> = raw ? JSON.parse(raw) : {};
+          const autoKeys = readLiveAutoKeys();
+          // Угаданное по голосу имя исправлено на другое - узнавание больше не подставит его до конца записи.
+          if (name.trim()) writeLiveRejected(rejectOnRename(readLiveRejected(), map[key], autoKeys.includes(key), name));
           if (name.trim()) map[key] = name.trim(); else delete map[key];
           sessionStorage.setItem(LIVE_SPEAKER_NAMES_KEY, JSON.stringify(map));
           // Назвал сам - имя пользователя, при сохранении оно главнее узнавания по голосу.
-          writeLiveAutoKeys(readLiveAutoKeys().filter((k) => k !== key));
+          writeLiveAutoKeys(autoKeys.filter((k) => k !== key));
         } catch { /* не сохранилось - имя всё равно видно на экране */ }
       }
       return;

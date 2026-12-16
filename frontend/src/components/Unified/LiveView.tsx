@@ -7,13 +7,13 @@
  * useSpeakerNames (имена, «голоса коллег» по событию speakers-recognized).
  */
 
-import React, { memo, useCallback, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useId, useMemo, useRef, useState } from 'react';
 import { Building2, ChevronDown, Copy, Handshake, Pencil, Sparkles } from 'lucide-react';
 import { IconSwitch } from '@/components/IconSwitch';
 import { toast } from 'sonner';
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { VirtualizedTranscriptView } from '@/components/VirtualizedTranscriptView';
-import { useSpeakerNames } from '@/hooks/useSpeakerNames';
+import { readLiveAutoKeys, useSpeakerNames } from '@/hooks/useSpeakerNames';
 import { useSummaryReadiness } from '@/hooks/useSummaryJobs';
 import { UploadChip } from '@/components/UploadOptInToggle';
 import { defaultMeetingName, formatKickDate, initialsOf, isAutoMeetingTitle } from '@/lib/meetingFormat';
@@ -99,6 +99,8 @@ export function LiveView({
   }, []);
 
   const autoOn = readiness ? readiness.auto_summary : !!autoSaved;
+  // Номера, чьё имя подставило узнавание по голосу (догадка) - помечаем «по голосу».
+  const autoKeys = readLiveAutoKeys();
 
   return (
     <>
@@ -207,10 +209,22 @@ export function LiveView({
                 <li key={p.key} className={`flex items-center gap-3 bg-white py-[11px] pl-2.5 pr-3 ${radius}`}>
                   <Avatar initials={isMe ? meInitials : initialsOf(label)} me={isMe} size={38} fontSize={12.5} />
                   <div className="min-w-0 flex-1">
-                    <b className="block truncate text-[14px] font-semibold leading-[19px] text-im-ink">
-                      {label}
-                      {isMe && meName && <span className="ml-1.5 text-[12.5px] font-normal text-im-mut">{meName}</span>}
-                    </b>
+                    {isMe ? (
+                      <b className="block truncate text-[14px] font-semibold leading-[19px] text-im-ink">
+                        {label}
+                        {meName && <span className="ml-1.5 text-[12.5px] font-normal text-im-mut">{meName}</span>}
+                      </b>
+                    ) : (
+                      <KnownName
+                        label={label}
+                        guessed={!!s && s.keys.length > 0 && s.keys.every((k) => autoKeys.includes(k))}
+                        suggestions={mergeTargets.filter((t) => t !== label)}
+                        onRename={async (name) => {
+                          for (const k of s?.keys ?? [p.key]) await names.saveName(k, name);
+                          toast.success(`Имя сохранено: ${name}`, { description: 'Подставится во все реплики и в резюме' });
+                        }}
+                      />
+                    )}
                     {speaking ? (
                       <small className="mt-px flex items-center gap-1.5 text-[12.5px] leading-[17px] text-im-ink2">
                         говорит сейчас
@@ -338,6 +352,69 @@ function UnknownSpeaker({
         <p className="mx-1 mt-2 text-[12px] leading-4 text-im-mut">Имя подставится во все реплики и в резюме</p>
       )}
     </div>
+  );
+}
+
+/**
+ * Имя названного участника во время записи: нажать - исправить. Узнавание по голосу ошибается на похожих
+ * голосах (Geo 09.12: гость со стороны партнёра узнался как коллега, а поле имени было только у безымянных).
+ * Угаданное по голосу имя помечено «по голосу»; исправленное узнавание до конца записи больше не подставит.
+ */
+function KnownName({ label, guessed, suggestions, onRename }: {
+  label: string;
+  guessed: boolean;
+  /** Имена других участников (и «Вы»): выбрать одно - отдать реплики этому человеку. */
+  suggestions: string[];
+  onRename: (name: string) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState('');
+  const doneRef = useRef(false);
+  const listId = useId();
+  const start = () => { doneRef.current = false; setValue(label); setEditing(true); };
+  const finish = (save: boolean) => {
+    // Enter и потеря фокуса могут прийти оба - сохраняем один раз.
+    if (doneRef.current) return;
+    doneRef.current = true;
+    const v = value.trim();
+    setEditing(false);
+    if (save && v && v !== label) void onRename(v);
+  };
+  if (editing) {
+    return (
+      <>
+        <input
+          autoFocus
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); }}
+          onBlur={() => finish(true)}
+          placeholder="Имя участника"
+          aria-label={`Имя участника: ${label}`}
+          list={listId}
+          autoComplete="off"
+          className="block h-[22px] w-full min-w-0 rounded-[11px] border-[1.5px] border-im-acc bg-white px-2 text-[14px] font-semibold leading-[19px] text-im-ink outline-none placeholder:font-normal placeholder:text-im-mut"
+        />
+        <datalist id={listId}>
+          {suggestions.map((n) => <option key={n} value={n} />)}
+        </datalist>
+      </>
+    );
+  }
+  return (
+    <b className="flex min-w-0 items-baseline text-[14px] font-semibold leading-[19px] text-im-ink">
+      <button
+        type="button"
+        onClick={start}
+        title="Нажмите, чтобы изменить имя"
+        aria-label={`Изменить имя: ${label}`}
+        className="min-w-0 truncate rounded-md text-left hover:text-im-on-tone"
+      >
+        {label}
+      </button>
+      {guessed && <span className="ml-1.5 flex-none text-[12.5px] font-normal text-im-mut">по голосу</span>}
+    </b>
   );
 }
 

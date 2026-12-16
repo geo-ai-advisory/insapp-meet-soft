@@ -1,23 +1,18 @@
-//! Как быстро во время записи узнаются «голоса коллег» и не путаются ли (Geo 02.10: «голоса между
-//! встречами не сохраняются ... иногда просто очень долго подтягивается»).
+//! Узнавание «голосов коллег» во время записи: прежнее правило против нового.
 //!
 //! Встреча проигрывается как во время записи (реплики собеседников по порядку в identify_speaker,
-//! пересмотр разметки раз в 30 с), голоса коллег - только из встреч ДО неё. Каждые 10 с звука
-//! узнавание пробуется с разными порогами: когда человек узнан впервые и верно ли (сверка с именем,
-//! которое у этой реплики в сохранённой встрече).
+//! пересмотр разметки раз в 30 с), голоса коллег - только из встреч ДО неё. Каждые 10 с звука:
+//!  - прежнее: общий порог 0.75, имя показывается сразу и не снимается (только переезжает);
+//!  - новое: свой порог у каждого профиля (voices::build_profile), имя - после двух проверок подряд,
+//!    снимается после двух без совпадения (diarization::confirm_live). Geo 10.12: гость во время записи
+//!    получал имя коллеги, «хотя это вообще другой человек говорит».
+//! Сверка с именами реплик в сохранённой встрече: сколько секунд номер шёл под чужим именем и когда
+//! человек впервые узнан верно.
 //!
-//! Запуск: voices_live_timing <копия базы> <папка моделей> <id встречи> <wav 16 кГц моно>
+//! Запуск: voices_live_timing <копия базы> <папка моделей> <id встречи> <wav 16 кГц моно> [v]
 use app_lib::audio::{diarization, voices};
 use std::collections::{BTreeMap, HashMap};
 
-/// (подпись, секунд речи, похожесть, отрыв от второго)
-const CONFIGS: &[(&str, f32, f32, f32)] = &[
-    ("сейчас: 20с 0.75 / 0.10", 20.0, 0.75, 0.10),
-    ("10с 0.75 / 0.10", 10.0, 0.75, 0.10),
-    ("10с 0.80 / 0.15", 10.0, 0.80, 0.15),
-    ("6с 0.80 / 0.15", 6.0, 0.80, 0.15),
-    ("6с 0.85 / 0.20", 6.0, 0.85, 0.20),
-];
 const TICK: f64 = 10.0;
 /// Метки времени расшифровки отстают от звука записи на ~0.11% (как в voices.rs).
 const TIME_SCALE: f64 = 1.0011;
@@ -30,12 +25,41 @@ fn unit(mut v: Vec<f32>) -> Vec<f32> {
     v
 }
 
+/// Что показывает одно правило: номер -> имя; и итог сверки.
+#[derive(Default)]
+struct Run {
+    shown: HashMap<usize, String>,
+    wrong_sec: f64,
+    wrong: Vec<String>,
+    first_ok: BTreeMap<String, f64>,
+}
+
+impl Run {
+    fn score(&mut self, t: f64, who: &HashMap<usize, String>) {
+        let mut cur: Vec<(&usize, &String)> = self.shown.iter().collect();
+        cur.sort();
+        for (n, name) in cur {
+            let truth = who.get(n).cloned().unwrap_or_default();
+            if truth.to_lowercase() == name.to_lowercase() {
+                self.first_ok.entry(name.clone()).or_insert(t);
+            } else {
+                self.wrong_sec += TICK;
+                let line = format!("номер {} - {} вместо {}", n, name, if truth.is_empty() { "?".into() } else { truth });
+                if self.wrong.last().map(|l| !l.ends_with(&line)).unwrap_or(true) {
+                    self.wrong.push(format!("{:5.0} с: {}", t, line));
+                }
+            }
+        }
+    }
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let (db, models, meeting, wav) = (&a[1], &a[2], &a[3], &a[4]);
+    let verbose = a.get(5).map(|v| v == "v").unwrap_or(false);
     app_lib::parakeet_engine::commands::set_models_directory_for_tests(std::path::PathBuf::from(models));
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let (profiles, segs, names) = rt.block_on(async {
+    let (old_p, new_p, segs, names) = rt.block_on(async {
         let pool = sqlx::SqlitePool::connect(&format!("sqlite:{}?mode=ro", db)).await.expect("база");
         let (created,): (String,) = sqlx::query_as("SELECT created_at FROM meetings WHERE id = ?")
             .bind(meeting)
@@ -53,7 +77,7 @@ fn main() {
         .fetch_all(&pool)
         .await
         .unwrap();
-        let mut by: BTreeMap<String, (String, Vec<f32>)> = BTreeMap::new();
+        let mut by: BTreeMap<String, (String, Vec<(Vec<f32>, f32)>)> = BTreeMap::new();
         for (name, blob, sec) in rows {
             let shown = name.trim().to_string();
             let key = shown.to_lowercase();
@@ -61,11 +85,21 @@ fn main() {
                 continue;
             }
             let c: Vec<f32> = blob.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
-            let w = (sec as f32).min(600.0);
-            let e = by.entry(key).or_insert_with(|| (shown.clone(), vec![0.0; c.len()]));
-            e.1.iter_mut().zip(&c).for_each(|(s, x)| *s += x * w);
+            by.entry(key).or_insert_with(|| (shown.clone(), Vec::new())).1.push((c, (sec as f32).min(600.0)));
         }
-        let profiles: Vec<(String, Vec<f32>)> = by.into_values().map(|(n, s)| (n, unit(s))).collect();
+        // Прежнее: сумма встреч с весами, общий порог.
+        let old_p: Vec<voices::VoiceProfile> = by
+            .values()
+            .map(|(n, s)| {
+                let dim = s[0].0.len();
+                let mut sum = vec![0.0f32; dim];
+                for (c, w) in s.iter().filter(|(c, _)| c.len() == dim) {
+                    sum.iter_mut().zip(c).for_each(|(acc, x)| *acc += x * w);
+                }
+                voices::VoiceProfile::plain(n.clone(), unit(sum))
+            })
+            .collect();
+        let new_p: Vec<voices::VoiceProfile> = by.into_values().filter_map(|(n, s)| voices::build_profile(&n, s)).collect();
         let segs: Vec<(String, f64, f64)> = sqlx::query_as::<_, (Option<String>, Option<f64>, Option<f64>)>(
             "SELECT speaker, audio_start_time, audio_end_time FROM transcripts WHERE meeting_id = ? ORDER BY audio_start_time",
         )
@@ -86,9 +120,9 @@ fn main() {
         .into_iter()
         .map(|(k, n)| (k, n.trim().to_string()))
         .collect();
-        (profiles, segs, names)
+        (old_p, new_p, segs, names)
     });
-    println!("голосов коллег из прошлых встреч: {}", profiles.len());
+    println!("голосов коллег из прошлых встреч: {}", new_p.len());
     rt.block_on(async { diarization::init().await.expect("init") });
     diarization::reset();
 
@@ -102,52 +136,64 @@ fn main() {
         .map(|s| (diarization::segment_key(s.1), names.get(&s.0).cloned().unwrap_or_else(|| format!("({})", s.0))))
         .collect();
     let dur_of: HashMap<i64, f64> = segs.iter().map(|s| (diarization::segment_key(s.1), s.2 - s.1)).collect();
-    let known: std::collections::HashSet<String> = profiles.iter().map(|(n, _)| n.to_lowercase()).collect();
+    let known: std::collections::HashSet<String> = new_p.iter().map(|p| p.name.to_lowercase()).collect();
     let mut first_speech: BTreeMap<String, f64> = BTreeMap::new();
 
-    // (конфиг) -> номер -> (время, имя, похожесть, кто на самом деле)
-    let mut first: Vec<BTreeMap<usize, (f64, String, f32, String)>> = vec![BTreeMap::new(); CONFIGS.len()];
+    let mut old = Run::default();
+    let mut new = Run::default();
+    let mut new_state = diarization::LiveRecognition::default();
     let mut next_tick = TICK;
     let mut next_relabel = 30.0;
-    let verbose = a.get(5).map(|v| v == "v").unwrap_or(false);
-    let check = |t: f64, first: &mut Vec<BTreeMap<usize, (f64, String, f32, String)>>| {
+    let check = |t: f64, old: &mut Run, new: &mut Run, st: &mut diarization::LiveRecognition| {
         let voices_now = diarization::live_voices();
-        if verbose {
-            // По каждому номеру: речь, лучший и второй голос коллег.
-            let mut line = format!("  {:5.0} с:", t);
-            for (n, c, sec) in &voices_now {
-                let mut sims: Vec<(f32, &str)> = profiles
-                    .iter()
-                    .map(|(name, p)| (c.iter().zip(p).map(|(x, y)| x * y).sum::<f32>(), name.as_str()))
-                    .collect();
-                sims.sort_by(|x, y| y.0.partial_cmp(&x.0).unwrap());
-                let (b, bn) = sims.first().copied().unwrap_or((0.0, "-"));
-                let s2 = sims.get(1).map(|x| x.0).unwrap_or(0.0);
-                line.push_str(&format!(" | №{} {:.0}с {} {:.2} (+{:.2})", n, sec, bn, b, b - s2));
-            }
-            println!("{}", line);
-        }
         // Кто под каждым номером сейчас (больше всего речи).
-        let mut who: HashMap<usize, HashMap<String, f64>> = HashMap::new();
+        let mut by_n: HashMap<usize, HashMap<String, f64>> = HashMap::new();
         for (key, n) in diarization::live_labels() {
             if n == 0 {
                 continue;
             }
-            let t = truth_of.get(&key).cloned().unwrap_or_default();
-            *who.entry(n).or_default().entry(t).or_default() += dur_of.get(&key).copied().unwrap_or(0.0);
+            let who = truth_of.get(&key).cloned().unwrap_or_default();
+            *by_n.entry(n).or_default().entry(who).or_default() += dur_of.get(&key).copied().unwrap_or(0.0);
         }
-        for (ci, &(_, min_sec, min_sim, margin)) in CONFIGS.iter().enumerate() {
-            for (n, name, sim) in voices::match_profiles_with(&voices_now, &profiles, min_sec, min_sim, margin) {
-                if first[ci].contains_key(&n) {
-                    continue;
-                }
-                let truth = who
-                    .get(&n)
-                    .and_then(|m| m.iter().max_by(|x, y| x.1.partial_cmp(y.1).unwrap()).map(|(k, _)| k.clone()))
-                    .unwrap_or_default();
-                first[ci].insert(n, (t, name, sim, truth));
+        let who: HashMap<usize, String> = by_n
+            .into_iter()
+            .filter_map(|(n, m)| m.into_iter().max_by(|x, y| x.1.partial_cmp(&y.1).unwrap()).map(|(w, _)| (n, w)))
+            .collect();
+        // Прежнее правило: имя сразу, не снимается, переезжает к номеру, где узнано.
+        for (n, name, _) in voices::match_profiles_live(&voices_now, &old_p) {
+            if old.shown.get(&n) == Some(&name) {
+                continue;
             }
+            old.shown.retain(|_, v| *v != name);
+            old.shown.insert(n, name);
         }
+        // Новое правило.
+        let now = voices::match_profiles_live(&voices_now, &new_p);
+        new.shown = diarization::confirm_live(st, &now).into_iter().map(|(n, name, _)| (n, name)).collect();
+        if verbose {
+            let mut line = format!("  {:5.0} с:", t);
+            for (n, c, sec) in &voices_now {
+                let mut sims: Vec<(f32, &voices::VoiceProfile)> =
+                    new_p.iter().map(|p| (c.iter().zip(&p.center).map(|(x, y)| x * y).sum::<f32>(), p)).collect();
+                sims.sort_by(|x, y| y.0.partial_cmp(&x.0).unwrap());
+                if let Some((b, p)) = sims.first() {
+                    let s2 = sims.get(1).map(|x| x.0).unwrap_or(0.0);
+                    line.push_str(&format!(
+                        " | №{} {:.0}с {} {:.2}/{:.2} (+{:.2}) [{}]",
+                        n,
+                        sec,
+                        p.name,
+                        b,
+                        voices::live_threshold(p),
+                        b - s2,
+                        who.get(n).map(|s| s.as_str()).unwrap_or("?")
+                    ));
+                }
+            }
+            println!("{}", line);
+        }
+        old.score(t, &who);
+        new.score(t, &who);
     };
     for (sp, st, en) in segs.iter() {
         if !sp.starts_with("system") {
@@ -158,7 +204,7 @@ fn main() {
                 diarization::relabel_live();
                 next_relabel += 30.0;
             }
-            check(next_tick, &mut first);
+            check(next_tick, &mut old, &mut new, &mut new_state);
             next_tick += TICK;
         }
         let truth = truth_of.get(&diarization::segment_key(*st)).cloned().unwrap_or_default();
@@ -174,29 +220,36 @@ fn main() {
         let f: Vec<f32> = samples[i0..i1].iter().map(|&x| x as f32 / 32768.0).collect();
         diarization::identify_speaker(&f, sr, false, *st);
     }
-    check(next_tick, &mut first);
+    check(next_tick, &mut old, &mut new, &mut new_state);
 
     println!("\nкто говорил (первая реплика) - есть ли голос из прошлых встреч:");
     for (who, t) in &first_speech {
-        println!("  {:24} с {:6.0} с  {}", who, t, if known.contains(&who.to_lowercase()) { "голос есть" } else { "новый" });
+        let p = new_p.iter().find(|p| p.name.to_lowercase() == who.to_lowercase());
+        println!(
+            "  {:24} с {:6.0} с  {}",
+            who,
+            t,
+            match p {
+                Some(p) => format!("голос есть, порог {:.2}", p.min_sim),
+                None if known.contains(&who.to_lowercase()) => "голос есть".to_string(),
+                None => "новый".to_string(),
+            }
+        );
     }
-    for (ci, (label, ..)) in CONFIGS.iter().enumerate() {
+    for (label, run) in [("прежнее: общий порог 0.75, имя сразу и навсегда", &old), ("новое: свой порог (во время записи не выше 0.82), две проверки, снятие", &new)] {
         println!("\n[{}]", label);
-        if first[ci].is_empty() {
-            println!("  никого не узнал");
+        println!("  под чужим именем: {:.0} с", run.wrong_sec);
+        for l in run.wrong.iter().take(12) {
+            println!("    {}", l);
         }
-        for (n, (t, name, sim, truth)) in &first[ci] {
-            let ok = truth.to_lowercase() == name.to_lowercase();
-            let wait = first_speech.get(truth).map(|s| t - s).unwrap_or(f64::NAN);
-            println!(
-                "  номер {:2} на {:6.0} с (через {:4.0} с от первой реплики): {} ({:.2}) - {}",
-                n,
-                t,
-                wait,
-                name,
-                sim,
-                if ok { "верно".to_string() } else { format!("ОШИБКА, это {}", truth) }
-            );
+        for (who, t0) in &first_speech {
+            if !known.contains(&who.to_lowercase()) {
+                continue;
+            }
+            match run.first_ok.iter().find(|(n, _)| n.to_lowercase() == who.to_lowercase()) {
+                Some((_, t)) => println!("  {:24} узнан через {:4.0} с от первой реплики", who, t - t0),
+                None => println!("  {:24} не узнан", who),
+            }
         }
     }
 }

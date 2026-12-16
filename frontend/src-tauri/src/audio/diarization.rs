@@ -203,8 +203,73 @@ static FINAL_RELABEL: Lazy<Mutex<Option<std::collections::HashMap<i64, usize>>>>
 /// Считаются вместе с FINAL_RELABEL, сохраняются при сохранении встречи (голоса коллег).
 static FINAL_VOICES: Lazy<Mutex<Vec<(usize, Vec<f32>, f32)>>> = Lazy::new(|| Mutex::new(Vec::new()));
 
-/// Голоса коллег (имя, центр голоса) - загружаются при старте записи для узнавания.
-static PROFILES: Lazy<Mutex<Vec<(String, Vec<f32>)>>> = Lazy::new(|| Mutex::new(Vec::new()));
+/// Голоса коллег (имя, центр голоса, свой порог) - загружаются при старте записи для узнавания.
+static PROFILES: Lazy<Mutex<Vec<crate::audio::voices::VoiceProfile>>> = Lazy::new(|| Mutex::new(Vec::new()));
+
+/// Сколько проверок подряд (раз в 10 с) голос номера должен совпадать с коллегой, чтобы показать имя,
+/// и сколько подряд не совпадать, чтобы его снять. Geo 10.12: имя коллеги подставилось гостю сразу после
+/// пересмотра разметки (голос номера в этот момент - смесь) и висело до конца встречи.
+const LIVE_CONFIRM_TICKS: u8 = 2;
+const LIVE_REVOKE_TICKS: u8 = 2;
+
+/// Узнавание во время записи: что показываем и что видели на прошлой проверке.
+#[derive(Default, Debug)]
+pub struct LiveRecognition {
+    /// Совпадения прошлых проверок, ещё не показанные: номер -> (имя, проверок подряд).
+    pending: std::collections::HashMap<usize, (String, u8)>,
+    /// Показанные имена: номер -> (имя, проверок подряд без совпадения).
+    shown: std::collections::HashMap<usize, (String, u8)>,
+}
+
+static LIVE_RECOG: Lazy<Mutex<LiveRecognition>> = Lazy::new(|| Mutex::new(LiveRecognition::default()));
+
+/// Шаг узнавания во время записи: совпадения этой проверки -> имена, которые показывать сейчас
+/// (номер, имя, похожесть этой проверки; 0 - на этой проверке не совпал, но ещё не снят).
+/// Имя появляется, когда совпадение держится LIVE_CONFIRM_TICKS проверок подряд, и снимается после
+/// LIVE_REVOKE_TICKS проверок подряд без него (голос номера стал другим - имя ему больше не подходит).
+pub fn confirm_live(state: &mut LiveRecognition, now: &[(usize, String, f32)]) -> Vec<(usize, String, f32)> {
+    let now_map: std::collections::HashMap<usize, (String, f32)> =
+        now.iter().map(|(n, name, sim)| (*n, (name.clone(), *sim))).collect();
+    let mut shown: std::collections::HashMap<usize, (String, u8)> = Default::default();
+    for (n, (name, misses)) in state.shown.drain() {
+        match now_map.get(&n) {
+            Some((m, _)) if *m == name => {
+                shown.insert(n, (name, 0));
+            }
+            _ if misses + 1 < LIVE_REVOKE_TICKS => {
+                shown.insert(n, (name, misses + 1));
+            }
+            _ => info!("[voices] во время записи: собеседник {} больше не похож на {} - имя снято", n, name),
+        }
+    }
+    let mut pending: std::collections::HashMap<usize, (String, u8)> = Default::default();
+    for (n, (name, sim)) in &now_map {
+        if shown.get(n).map(|(s, _)| s == name).unwrap_or(false) {
+            continue;
+        }
+        let seen = match state.pending.get(n) {
+            Some((s, k)) if s == name => k + 1,
+            _ => 1,
+        };
+        if seen >= LIVE_CONFIRM_TICKS {
+            // Имя переезжает с другого номера (там голос уже другой) - не показываем его дважды.
+            shown.retain(|k, (s, _)| *k == *n || s != name);
+            shown.insert(*n, (name.clone(), 0));
+            info!("[voices] во время записи: собеседник {} узнан по голосу - {} ({:.2})", n, name, sim);
+        } else {
+            pending.insert(*n, (name.clone(), seen));
+        }
+    }
+    state.pending = pending;
+    state.shown = shown;
+    let mut out: Vec<(usize, String, f32)> = state
+        .shown
+        .iter()
+        .map(|(n, (name, _))| (*n, name.clone(), now_map.get(n).map(|x| x.1).unwrap_or(0.0)))
+        .collect();
+    out.sort_by_key(|x| x.0);
+    out
+}
 
 /// Имена, которые пользователь дал собеседникам ЭТОЙ записи: номер -> имя (нижний регистр).
 /// Окно записи присылает их при каждом изменении. Пересмотр разметки их уважает: группа,
@@ -251,7 +316,7 @@ fn live_names() -> std::collections::HashMap<usize, String> {
 }
 
 /// Задать голоса коллег для узнавания в этой записи.
-pub fn set_profiles(profiles: Vec<(String, Vec<f32>)>) {
+pub fn set_profiles(profiles: Vec<crate::audio::voices::VoiceProfile>) {
     if let Ok(mut p) = PROFILES.lock() {
         info!("[voices] голосов коллег для узнавания: {}", profiles.len());
         *p = profiles;
@@ -292,14 +357,19 @@ pub fn take_final_voices() -> Vec<(usize, Vec<f32>, f32)> {
     FINAL_VOICES.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default()
 }
 
-/// Узнать собеседников этой записи по голосам коллег: (номер, имя, похожесть).
-/// Только уверенные совпадения (см. voices::match_profiles_live); вызывается раз в ~10 с.
+/// Узнать собеседников этой записи по голосам коллег: (номер, имя, похожесть) - полный список имён,
+/// которые сейчас показывать. Только уверенные совпадения (voices::match_profiles_live), подтверждённые
+/// двумя проверками подряд; переставший совпадать снимается (confirm_live). Вызывается раз в ~10 с.
 pub fn recognize_live() -> Vec<(usize, String, f32)> {
     let profiles = match PROFILES.lock() {
         Ok(p) if !p.is_empty() => p.clone(),
         _ => return Vec::new(),
     };
-    crate::audio::voices::match_profiles_live(&live_voices(), &profiles)
+    let now = crate::audio::voices::match_profiles_live(&live_voices(), &profiles);
+    match LIVE_RECOG.lock() {
+        Ok(mut st) => confirm_live(&mut st, &now),
+        Err(_) => Vec::new(),
+    }
 }
 
 /// Голоса собеседников этой записи по текущей разметке: (номер, центр голоса, секунд речи).
@@ -412,6 +482,9 @@ pub fn reset() {
     }
     if let Ok(mut n) = LIVE_NAMES.lock() {
         n.clear();
+    }
+    if let Ok(mut r) = LIVE_RECOG.lock() {
+        *r = LiveRecognition::default();
     }
 }
 
@@ -1148,5 +1221,37 @@ mod relabel_tests {
         assert_eq!(live_names(), names(&[(2, "анна")]));
         diarization_set_live_names(Default::default());
         assert!(live_names().is_empty());
+    }
+
+    #[test]
+    fn live_name_needs_two_checks_and_is_revoked_after_two_misses() {
+        let mut st = LiveRecognition::default();
+        let m = |n: usize, name: &str| vec![(n, name.to_string(), 0.9f32)];
+        // Первая проверка - ещё не показываем (голос после пересмотра разметки бывает смесью).
+        assert!(confirm_live(&mut st, &m(1, "саша")).is_empty());
+        // Вторая подряд - показываем.
+        assert_eq!(confirm_live(&mut st, &m(1, "саша")).len(), 1);
+        // Одна проверка без совпадения - имя держится.
+        assert_eq!(confirm_live(&mut st, &[]).len(), 1);
+        // Вторая подряд без совпадения - имя снято.
+        assert!(confirm_live(&mut st, &[]).is_empty());
+        // Одиночная вспышка совпадения имени не даёт.
+        assert!(confirm_live(&mut st, &m(2, "глеб")).is_empty());
+        assert!(confirm_live(&mut st, &[]).is_empty());
+        assert!(confirm_live(&mut st, &m(2, "глеб")).is_empty());
+    }
+
+    #[test]
+    fn live_name_moves_to_new_number_without_duplicates() {
+        let mut st = LiveRecognition::default();
+        let m = |n: usize, name: &str| vec![(n, name.to_string(), 0.9f32)];
+        confirm_live(&mut st, &m(1, "анна"));
+        assert_eq!(confirm_live(&mut st, &m(1, "анна"))[0].0, 1);
+        // Голос Анны теперь у номера 3: номер 1 ещё держит имя, номер 3 ждёт подтверждения.
+        let r = confirm_live(&mut st, &m(3, "анна"));
+        assert_eq!(r.iter().map(|x| x.0).collect::<Vec<_>>(), vec![1]);
+        // Подтвердилось - имя у номера 3, у номера 1 снято.
+        let r = confirm_live(&mut st, &m(3, "анна"));
+        assert_eq!(r.iter().map(|x| (x.0, x.1.as_str())).collect::<Vec<_>>(), vec![(3, "анна")]);
     }
 }
