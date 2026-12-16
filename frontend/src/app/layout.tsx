@@ -28,6 +28,7 @@ import { ImportDialogProvider } from '@/contexts/ImportDialogContext'
 // SystemNotificationListener убран - уведомления идут из Rust через terminal-notifier sidecar
 import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
 import { installDevTauriMock } from '@/lib/devMock'
+import { installTheme, THEME_BOOT_SCRIPT } from '@/lib/theme'
 import { SummaryJobToasts } from '@/components/SummaryJobToasts'
 import { ClaudeLoginDialog } from '@/components/ClaudeLoginDialog'
 
@@ -35,6 +36,8 @@ import { ClaudeLoginDialog } from '@/components/ClaudeLoginDialog'
 // В собранном приложении настоящий __TAURI_INTERNALS__ уже есть -> мок не ставится.
 if (typeof window !== 'undefined') {
   installDevTauriMock();
+  // Тема оформления (светлая / тёмная / как в системе) - до первого рендера React.
+  installTheme();
 }
 
 
@@ -149,15 +152,6 @@ export default function RootLayout({
         setNeedsIdentity(false)
       })
   }, [])
-
-  // Только светлая тема: снимаем .dark, если его оставила прошлая версия
-  // (раньше был переключатель «Светлая / Тёмная» в боковой панели).
-  useEffect(() => {
-    try {
-      document.documentElement.classList.remove('dark');
-      localStorage.removeItem('insapp-meet-theme');
-    } catch { /* localStorage может быть недоступен */ }
-  }, []);
 
   // Disable context menu in production
   useEffect(() => {
@@ -325,7 +319,11 @@ export default function RootLayout({
   // Popup-окно: рендерим только содержимое без layout/sidebar/providers
   if (isPopupRoute) {
     return (
-      <html lang="ru">
+      <html lang="ru" suppressHydrationWarning>
+        <head>
+          {/* Тема до первой отрисовки: без белой вспышки в тёмной теме (см. lib/theme.ts). */}
+          <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+        </head>
         <body className={`${manrope.variable} font-sans antialiased`}>
           {children}
         </body>
@@ -334,7 +332,11 @@ export default function RootLayout({
   }
 
   return (
-    <html lang="ru">
+    <html lang="ru" suppressHydrationWarning>
+      <head>
+        {/* Тема до первой отрисовки: без белой вспышки в тёмной теме (см. lib/theme.ts). */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+      </head>
       <body className={`${manrope.variable} font-sans antialiased`}>
         <AnalyticsProvider>
           <RecordingStateProvider>

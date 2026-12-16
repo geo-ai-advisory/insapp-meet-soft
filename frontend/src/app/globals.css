@@ -81,7 +81,7 @@
      Эталон: design-2026-09-29/round3/concepts/b-air/{home,live}.html (CSS_AIR в b/_src/build.py).
      Фон окна #EEF2FA, листы белые, тональные контейнеры #E6EEFF (текст #0045CC), главные кнопки
      #025BFF с белым текстом, красный - ТОЛЬКО у записи (кнопки «Начать запись»/«Стоп», точка, таймер).
-     Тёмной темы нет: приложение всегда светлое (класс .dark не используется).
+     Тёмная тема - класс .dark на <html> (Настройки -> «Оформление», по умолчанию светлая; lib/theme.ts).
      Токены shadcn переопределены под эту палитру - старые компоненты (окна, настройки)
      на bg-background / text-foreground / border / primary / accent выглядят в том же стиле. */
   :root {
@@ -148,7 +148,75 @@
     --im-rec-text: #E0281C;    /* красный таймер на белом (контраст 4,7:1) */
     --im-dotm: #B9C2D3;        /* разделители «·» */
     --im-float: 0 8px 24px rgba(16, 24, 40, .10), 0 2px 6px rgba(16, 24, 40, .06);
+    --im-warn-bg: #FFF6E5;     /* плашка-предупреждение («Не слышу звук с микрофона») */
+    --im-warn-text: #93370D;
+    --im-warn-strong: #B54708; /* значок-предупреждение в списке встреч */
+    --im-mark: #FFE8A3;        /* найденное в поиске по расшифровке */
   }
+
+  /* ===== Тёмная тема (16.12.2026, по просьбе пользователей) =====
+     Те же роли цветов, что у светлой: фон окна темнее, листы светлее фона, тональные контейнеры -
+     тёмно-синие, текст на них - светло-голубой. Контраст текста: основной 14:1, второстепенный 6,6:1,
+     подписи 4,7:1 (WCAG AA). Главные кнопки - тот же фирменный синий #025BFF с белым текстом (5,3:1). */
+  .dark {
+    color-scheme: dark;
+
+    --background: 216 25% 7.8%;           /* #0F1319 - фон окна */
+    --foreground: 217.5 21.1% 92.5%;      /* #E8EBF0 */
+    --card: 216.9 22% 11.6%;              /* #171C24 - листы */
+    --card-foreground: 217.5 21.1% 92.5%;
+    --popover: 217.5 22.9% 13.7%;         /* #1B212B */
+    --popover-foreground: 217.5 21.1% 92.5%;
+    --primary: 218.9 100% 50.4%;          /* #025BFF */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 217.5 21.6% 14.5%;       /* #1D232D */
+    --secondary-foreground: 217.5 21.1% 92.5%;
+    --muted: 217.5 21.6% 14.5%;
+    --muted-foreground: 217.8 15.1% 64.9%;/* #98A2B3 */
+    --accent: 220 49.5% 20.2%;            /* #1A2B4D - тональный контейнер */
+    --accent-foreground: 220.6 100% 78.8%;/* #93B6FF */
+    --destructive: 3.9 86% 58%;           /* #F04438 */
+    --destructive-foreground: 0 0% 100%;
+    --border: 218.8 18.7% 17.8%;          /* #252B36 */
+    --input: 219.1 19% 23.7%;             /* #313948 */
+    --ring: 218.9 100% 50.4%;
+
+    --im-bg: #0F1319;
+    --im-sheet: #171C24;
+    --im-ink: #E8EBF0;
+    --im-ink2: #C6CCD6;
+    --im-mut: #98A2B3;
+    --im-mut2: #7C8699;
+    --im-mutbg: #9AA4B5;
+    --im-line: #252B36;
+    --im-line2: #313948;
+    --im-tone: #1A2B4D;
+    --im-tone-h: #213660;
+    --im-on-tone: #93B6FF;
+    --im-on-tone2: #7FA3EE;
+    --im-butter: #22365E;
+    --im-tray: #1D232D;
+    --im-tray-h: #242B37;
+    --im-panel: #131820;
+    --im-bub: #1F252F;
+    --im-data: #3AA6FF;
+    --im-data-t: #2A3241;
+    --im-acc: #025BFF;
+    --im-acc-h: #1A66FF;
+    --im-hover: #1A2029;
+    --im-bullet: #4D6FB3;
+    --im-rec: #F04438;
+    --im-rec-h: #D92D20;
+    --im-rec-text: #FF6B5F;
+    --im-dotm: #4B5568;
+    --im-float: 0 8px 24px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .30);
+    --im-warn-bg: rgba(247, 144, 9, .14);
+    --im-warn-text: #FEC84B;
+    --im-warn-strong: #F5A524;
+    --im-mark: rgba(253, 176, 34, .32);
+  }
+  /* Отступ кольца фокуса (Tailwind ring-offset) - цвет листа, а не белый. */
+  .dark *, .dark ::before, .dark ::after { --tw-ring-offset-color: var(--im-sheet); }
 }
 
 @layer base {
@@ -346,12 +414,14 @@ main h3 {
 /* Редактор резюме (BlockNote) в режиме «Править» - шрифт и цвет интерфейса */
 .im-editor .bn-container, .im-editor .bn-editor, .im-editor [class*="bn-"] { font-family: inherit; }
 .im-editor .bn-editor { padding-inline: 0 !important; background: transparent; color: var(--im-ink2); }
+/* Тёмная тема: у BlockNote свой тёмный фон (почти чёрный) - оставляем фон поля правки. */
+.dark .im-editor .bn-editor { background: transparent !important; color: var(--im-ink2) !important; }
 
 /* Всплывающие уведомления - белая «парящая» плашка, как snack в эталоне.
    html-префикс - чтобы перебить стили sonner (они подключаются после этого файла). */
 html [data-sonner-toaster][data-sonner-theme] {
   --border-radius: 18px;
-  --normal-bg: #fff;
+  --normal-bg: var(--im-sheet);
   --normal-border: var(--im-line);
   --normal-text: var(--im-ink);
 }
@@ -365,3 +435,671 @@ html [data-sonner-toast][data-styled="true"] [data-button] { background: var(--i
 @media (prefers-reduced-motion: reduce) {
   .im-wave-run, .im-rdot, .im-lvl > i, .im-morph { animation: none !important; }
 }
+
+/* ===== Тёмная тема: старые экраны (настройки, модели, окна) с жёсткими цветами Tailwind =====
+   Действует ТОЛЬКО под .dark - светлая тема не меняется. Белые листы -> цвет листа, серые фоны и текст ->
+   токены палитры, светлые оттенки (bg-*-50/100) -> полупрозрачные тёмные, цветной текст -> светлее для контраста.
+   Сгенерировано по классам, которые встречаются в экранах приложения (16.12.2026). */
+.dark .bg-white,
+.dark .hover\:bg-white:hover,
+.dark .focus\:bg-white:focus,
+.dark .focus-visible\:bg-white:focus-visible,
+.dark .disabled\:bg-white:disabled,
+.dark .group:hover .group-hover\:bg-white { background-color: var(--im-sheet); }
+.dark .bg-gray-50,
+.dark .hover\:bg-gray-50:hover,
+.dark .focus\:bg-gray-50:focus,
+.dark .focus-visible\:bg-gray-50:focus-visible,
+.dark .disabled\:bg-gray-50:disabled,
+.dark .group:hover .group-hover\:bg-gray-50,
+.dark .bg-slate-50,
+.dark .hover\:bg-slate-50:hover,
+.dark .focus\:bg-slate-50:focus,
+.dark .focus-visible\:bg-slate-50:focus-visible,
+.dark .disabled\:bg-slate-50:disabled,
+.dark .group:hover .group-hover\:bg-slate-50,
+.dark .bg-neutral-50,
+.dark .hover\:bg-neutral-50:hover,
+.dark .focus\:bg-neutral-50:focus,
+.dark .focus-visible\:bg-neutral-50:focus-visible,
+.dark .disabled\:bg-neutral-50:disabled,
+.dark .group:hover .group-hover\:bg-neutral-50,
+.dark .bg-zinc-50,
+.dark .hover\:bg-zinc-50:hover,
+.dark .focus\:bg-zinc-50:focus,
+.dark .focus-visible\:bg-zinc-50:focus-visible,
+.dark .disabled\:bg-zinc-50:disabled,
+.dark .group:hover .group-hover\:bg-zinc-50 { background-color: var(--im-tray); }
+.dark .bg-gray-100,
+.dark .hover\:bg-gray-100:hover,
+.dark .focus\:bg-gray-100:focus,
+.dark .focus-visible\:bg-gray-100:focus-visible,
+.dark .disabled\:bg-gray-100:disabled,
+.dark .group:hover .group-hover\:bg-gray-100,
+.dark .bg-slate-100,
+.dark .hover\:bg-slate-100:hover,
+.dark .focus\:bg-slate-100:focus,
+.dark .focus-visible\:bg-slate-100:focus-visible,
+.dark .disabled\:bg-slate-100:disabled,
+.dark .group:hover .group-hover\:bg-slate-100,
+.dark .bg-neutral-100,
+.dark .hover\:bg-neutral-100:hover,
+.dark .focus\:bg-neutral-100:focus,
+.dark .focus-visible\:bg-neutral-100:focus-visible,
+.dark .disabled\:bg-neutral-100:disabled,
+.dark .group:hover .group-hover\:bg-neutral-100,
+.dark .bg-zinc-100,
+.dark .hover\:bg-zinc-100:hover,
+.dark .focus\:bg-zinc-100:focus,
+.dark .focus-visible\:bg-zinc-100:focus-visible,
+.dark .disabled\:bg-zinc-100:disabled,
+.dark .group:hover .group-hover\:bg-zinc-100 { background-color: var(--im-tray-h); }
+.dark .bg-gray-200,
+.dark .hover\:bg-gray-200:hover,
+.dark .focus\:bg-gray-200:focus,
+.dark .focus-visible\:bg-gray-200:focus-visible,
+.dark .disabled\:bg-gray-200:disabled,
+.dark .group:hover .group-hover\:bg-gray-200,
+.dark .bg-slate-200,
+.dark .hover\:bg-slate-200:hover,
+.dark .focus\:bg-slate-200:focus,
+.dark .focus-visible\:bg-slate-200:focus-visible,
+.dark .disabled\:bg-slate-200:disabled,
+.dark .group:hover .group-hover\:bg-slate-200,
+.dark .bg-neutral-200,
+.dark .hover\:bg-neutral-200:hover,
+.dark .focus\:bg-neutral-200:focus,
+.dark .focus-visible\:bg-neutral-200:focus-visible,
+.dark .disabled\:bg-neutral-200:disabled,
+.dark .group:hover .group-hover\:bg-neutral-200 { background-color: var(--im-line); }
+.dark .bg-gray-300,
+.dark .hover\:bg-gray-300:hover,
+.dark .focus\:bg-gray-300:focus,
+.dark .focus-visible\:bg-gray-300:focus-visible,
+.dark .disabled\:bg-gray-300:disabled,
+.dark .group:hover .group-hover\:bg-gray-300,
+.dark .bg-slate-300,
+.dark .hover\:bg-slate-300:hover,
+.dark .focus\:bg-slate-300:focus,
+.dark .focus-visible\:bg-slate-300:focus-visible,
+.dark .disabled\:bg-slate-300:disabled,
+.dark .group:hover .group-hover\:bg-slate-300,
+.dark .bg-neutral-300,
+.dark .hover\:bg-neutral-300:hover,
+.dark .focus\:bg-neutral-300:focus,
+.dark .focus-visible\:bg-neutral-300:focus-visible,
+.dark .disabled\:bg-neutral-300:disabled,
+.dark .group:hover .group-hover\:bg-neutral-300 { background-color: var(--im-line2); }
+.dark .bg-gray-400,
+.dark .hover\:bg-gray-400:hover,
+.dark .focus\:bg-gray-400:focus,
+.dark .focus-visible\:bg-gray-400:focus-visible,
+.dark .disabled\:bg-gray-400:disabled,
+.dark .group:hover .group-hover\:bg-gray-400 { background-color: #4B5568; }
+.dark .bg-blue-50,
+.dark .hover\:bg-blue-50:hover,
+.dark .focus\:bg-blue-50:focus,
+.dark .focus-visible\:bg-blue-50:focus-visible,
+.dark .disabled\:bg-blue-50:disabled,
+.dark .group:hover .group-hover\:bg-blue-50,
+.dark .bg-indigo-50,
+.dark .hover\:bg-indigo-50:hover,
+.dark .focus\:bg-indigo-50:focus,
+.dark .focus-visible\:bg-indigo-50:focus-visible,
+.dark .disabled\:bg-indigo-50:disabled,
+.dark .group:hover .group-hover\:bg-indigo-50,
+.dark .bg-sky-50,
+.dark .hover\:bg-sky-50:hover,
+.dark .focus\:bg-sky-50:focus,
+.dark .focus-visible\:bg-sky-50:focus-visible,
+.dark .disabled\:bg-sky-50:disabled,
+.dark .group:hover .group-hover\:bg-sky-50 { background-color: rgba(64, 128, 255, .12); }
+.dark .bg-blue-100,
+.dark .hover\:bg-blue-100:hover,
+.dark .focus\:bg-blue-100:focus,
+.dark .focus-visible\:bg-blue-100:focus-visible,
+.dark .disabled\:bg-blue-100:disabled,
+.dark .group:hover .group-hover\:bg-blue-100,
+.dark .bg-indigo-100,
+.dark .hover\:bg-indigo-100:hover,
+.dark .focus\:bg-indigo-100:focus,
+.dark .focus-visible\:bg-indigo-100:focus-visible,
+.dark .disabled\:bg-indigo-100:disabled,
+.dark .group:hover .group-hover\:bg-indigo-100 { background-color: rgba(64, 128, 255, .20); }
+.dark .bg-blue-200,
+.dark .hover\:bg-blue-200:hover,
+.dark .focus\:bg-blue-200:focus,
+.dark .focus-visible\:bg-blue-200:focus-visible,
+.dark .disabled\:bg-blue-200:disabled,
+.dark .group:hover .group-hover\:bg-blue-200 { background-color: rgba(64, 128, 255, .28); }
+.dark .bg-red-50,
+.dark .hover\:bg-red-50:hover,
+.dark .focus\:bg-red-50:focus,
+.dark .focus-visible\:bg-red-50:focus-visible,
+.dark .disabled\:bg-red-50:disabled,
+.dark .group:hover .group-hover\:bg-red-50,
+.dark .bg-rose-50,
+.dark .hover\:bg-rose-50:hover,
+.dark .focus\:bg-rose-50:focus,
+.dark .focus-visible\:bg-rose-50:focus-visible,
+.dark .disabled\:bg-rose-50:disabled,
+.dark .group:hover .group-hover\:bg-rose-50 { background-color: rgba(240, 68, 56, .12); }
+.dark .bg-red-100,
+.dark .hover\:bg-red-100:hover,
+.dark .focus\:bg-red-100:focus,
+.dark .focus-visible\:bg-red-100:focus-visible,
+.dark .disabled\:bg-red-100:disabled,
+.dark .group:hover .group-hover\:bg-red-100 { background-color: rgba(240, 68, 56, .20); }
+.dark .bg-red-200,
+.dark .hover\:bg-red-200:hover,
+.dark .focus\:bg-red-200:focus,
+.dark .focus-visible\:bg-red-200:focus-visible,
+.dark .disabled\:bg-red-200:disabled,
+.dark .group:hover .group-hover\:bg-red-200 { background-color: rgba(240, 68, 56, .28); }
+.dark .bg-green-50,
+.dark .hover\:bg-green-50:hover,
+.dark .focus\:bg-green-50:focus,
+.dark .focus-visible\:bg-green-50:focus-visible,
+.dark .disabled\:bg-green-50:disabled,
+.dark .group:hover .group-hover\:bg-green-50,
+.dark .bg-emerald-50,
+.dark .hover\:bg-emerald-50:hover,
+.dark .focus\:bg-emerald-50:focus,
+.dark .focus-visible\:bg-emerald-50:focus-visible,
+.dark .disabled\:bg-emerald-50:disabled,
+.dark .group:hover .group-hover\:bg-emerald-50 { background-color: rgba(23, 178, 106, .12); }
+.dark .bg-green-100,
+.dark .hover\:bg-green-100:hover,
+.dark .focus\:bg-green-100:focus,
+.dark .focus-visible\:bg-green-100:focus-visible,
+.dark .disabled\:bg-green-100:disabled,
+.dark .group:hover .group-hover\:bg-green-100,
+.dark .bg-emerald-100,
+.dark .hover\:bg-emerald-100:hover,
+.dark .focus\:bg-emerald-100:focus,
+.dark .focus-visible\:bg-emerald-100:focus-visible,
+.dark .disabled\:bg-emerald-100:disabled,
+.dark .group:hover .group-hover\:bg-emerald-100 { background-color: rgba(23, 178, 106, .20); }
+.dark .bg-green-200,
+.dark .hover\:bg-green-200:hover,
+.dark .focus\:bg-green-200:focus,
+.dark .focus-visible\:bg-green-200:focus-visible,
+.dark .disabled\:bg-green-200:disabled,
+.dark .group:hover .group-hover\:bg-green-200 { background-color: rgba(23, 178, 106, .28); }
+.dark .bg-yellow-50,
+.dark .hover\:bg-yellow-50:hover,
+.dark .focus\:bg-yellow-50:focus,
+.dark .focus-visible\:bg-yellow-50:focus-visible,
+.dark .disabled\:bg-yellow-50:disabled,
+.dark .group:hover .group-hover\:bg-yellow-50,
+.dark .bg-amber-50,
+.dark .hover\:bg-amber-50:hover,
+.dark .focus\:bg-amber-50:focus,
+.dark .focus-visible\:bg-amber-50:focus-visible,
+.dark .disabled\:bg-amber-50:disabled,
+.dark .group:hover .group-hover\:bg-amber-50,
+.dark .bg-orange-50,
+.dark .hover\:bg-orange-50:hover,
+.dark .focus\:bg-orange-50:focus,
+.dark .focus-visible\:bg-orange-50:focus-visible,
+.dark .disabled\:bg-orange-50:disabled,
+.dark .group:hover .group-hover\:bg-orange-50 { background-color: rgba(247, 144, 9, .12); }
+.dark .bg-yellow-100,
+.dark .hover\:bg-yellow-100:hover,
+.dark .focus\:bg-yellow-100:focus,
+.dark .focus-visible\:bg-yellow-100:focus-visible,
+.dark .disabled\:bg-yellow-100:disabled,
+.dark .group:hover .group-hover\:bg-yellow-100,
+.dark .bg-amber-100,
+.dark .hover\:bg-amber-100:hover,
+.dark .focus\:bg-amber-100:focus,
+.dark .focus-visible\:bg-amber-100:focus-visible,
+.dark .disabled\:bg-amber-100:disabled,
+.dark .group:hover .group-hover\:bg-amber-100,
+.dark .bg-orange-100,
+.dark .hover\:bg-orange-100:hover,
+.dark .focus\:bg-orange-100:focus,
+.dark .focus-visible\:bg-orange-100:focus-visible,
+.dark .disabled\:bg-orange-100:disabled,
+.dark .group:hover .group-hover\:bg-orange-100 { background-color: rgba(247, 144, 9, .20); }
+.dark .bg-purple-50,
+.dark .hover\:bg-purple-50:hover,
+.dark .focus\:bg-purple-50:focus,
+.dark .focus-visible\:bg-purple-50:focus-visible,
+.dark .disabled\:bg-purple-50:disabled,
+.dark .group:hover .group-hover\:bg-purple-50 { background-color: rgba(150, 100, 255, .12); }
+.dark .bg-purple-100,
+.dark .hover\:bg-purple-100:hover,
+.dark .focus\:bg-purple-100:focus,
+.dark .focus-visible\:bg-purple-100:focus-visible,
+.dark .disabled\:bg-purple-100:disabled,
+.dark .group:hover .group-hover\:bg-purple-100 { background-color: rgba(150, 100, 255, .20); }
+.dark .text-black,
+.dark .hover\:text-black:hover,
+.dark .focus\:text-black:focus,
+.dark .focus-visible\:text-black:focus-visible,
+.dark .disabled\:text-black:disabled,
+.dark .group:hover .group-hover\:text-black,
+.dark .text-gray-900,
+.dark .hover\:text-gray-900:hover,
+.dark .focus\:text-gray-900:focus,
+.dark .focus-visible\:text-gray-900:focus-visible,
+.dark .disabled\:text-gray-900:disabled,
+.dark .group:hover .group-hover\:text-gray-900,
+.dark .text-slate-900,
+.dark .hover\:text-slate-900:hover,
+.dark .focus\:text-slate-900:focus,
+.dark .focus-visible\:text-slate-900:focus-visible,
+.dark .disabled\:text-slate-900:disabled,
+.dark .group:hover .group-hover\:text-slate-900,
+.dark .text-neutral-900,
+.dark .hover\:text-neutral-900:hover,
+.dark .focus\:text-neutral-900:focus,
+.dark .focus-visible\:text-neutral-900:focus-visible,
+.dark .disabled\:text-neutral-900:disabled,
+.dark .group:hover .group-hover\:text-neutral-900,
+.dark .text-zinc-900,
+.dark .hover\:text-zinc-900:hover,
+.dark .focus\:text-zinc-900:focus,
+.dark .focus-visible\:text-zinc-900:focus-visible,
+.dark .disabled\:text-zinc-900:disabled,
+.dark .group:hover .group-hover\:text-zinc-900,
+.dark .text-gray-800,
+.dark .hover\:text-gray-800:hover,
+.dark .focus\:text-gray-800:focus,
+.dark .focus-visible\:text-gray-800:focus-visible,
+.dark .disabled\:text-gray-800:disabled,
+.dark .group:hover .group-hover\:text-gray-800,
+.dark .text-slate-800,
+.dark .hover\:text-slate-800:hover,
+.dark .focus\:text-slate-800:focus,
+.dark .focus-visible\:text-slate-800:focus-visible,
+.dark .disabled\:text-slate-800:disabled,
+.dark .group:hover .group-hover\:text-slate-800,
+.dark .text-neutral-800,
+.dark .hover\:text-neutral-800:hover,
+.dark .focus\:text-neutral-800:focus,
+.dark .focus-visible\:text-neutral-800:focus-visible,
+.dark .disabled\:text-neutral-800:disabled,
+.dark .group:hover .group-hover\:text-neutral-800 { color: var(--im-ink); }
+.dark .text-gray-700,
+.dark .hover\:text-gray-700:hover,
+.dark .focus\:text-gray-700:focus,
+.dark .focus-visible\:text-gray-700:focus-visible,
+.dark .disabled\:text-gray-700:disabled,
+.dark .group:hover .group-hover\:text-gray-700,
+.dark .text-slate-700,
+.dark .hover\:text-slate-700:hover,
+.dark .focus\:text-slate-700:focus,
+.dark .focus-visible\:text-slate-700:focus-visible,
+.dark .disabled\:text-slate-700:disabled,
+.dark .group:hover .group-hover\:text-slate-700,
+.dark .text-neutral-700,
+.dark .hover\:text-neutral-700:hover,
+.dark .focus\:text-neutral-700:focus,
+.dark .focus-visible\:text-neutral-700:focus-visible,
+.dark .disabled\:text-neutral-700:disabled,
+.dark .group:hover .group-hover\:text-neutral-700,
+.dark .text-zinc-700,
+.dark .hover\:text-zinc-700:hover,
+.dark .focus\:text-zinc-700:focus,
+.dark .focus-visible\:text-zinc-700:focus-visible,
+.dark .disabled\:text-zinc-700:disabled,
+.dark .group:hover .group-hover\:text-zinc-700 { color: var(--im-ink2); }
+.dark .text-gray-600,
+.dark .hover\:text-gray-600:hover,
+.dark .focus\:text-gray-600:focus,
+.dark .focus-visible\:text-gray-600:focus-visible,
+.dark .disabled\:text-gray-600:disabled,
+.dark .group:hover .group-hover\:text-gray-600,
+.dark .text-slate-600,
+.dark .hover\:text-slate-600:hover,
+.dark .focus\:text-slate-600:focus,
+.dark .focus-visible\:text-slate-600:focus-visible,
+.dark .disabled\:text-slate-600:disabled,
+.dark .group:hover .group-hover\:text-slate-600,
+.dark .text-neutral-600,
+.dark .hover\:text-neutral-600:hover,
+.dark .focus\:text-neutral-600:focus,
+.dark .focus-visible\:text-neutral-600:focus-visible,
+.dark .disabled\:text-neutral-600:disabled,
+.dark .group:hover .group-hover\:text-neutral-600,
+.dark .text-zinc-600,
+.dark .hover\:text-zinc-600:hover,
+.dark .focus\:text-zinc-600:focus,
+.dark .focus-visible\:text-zinc-600:focus-visible,
+.dark .disabled\:text-zinc-600:disabled,
+.dark .group:hover .group-hover\:text-zinc-600 { color: #AEB6C4; }
+.dark .text-gray-500,
+.dark .hover\:text-gray-500:hover,
+.dark .focus\:text-gray-500:focus,
+.dark .focus-visible\:text-gray-500:focus-visible,
+.dark .disabled\:text-gray-500:disabled,
+.dark .group:hover .group-hover\:text-gray-500,
+.dark .text-slate-500,
+.dark .hover\:text-slate-500:hover,
+.dark .focus\:text-slate-500:focus,
+.dark .focus-visible\:text-slate-500:focus-visible,
+.dark .disabled\:text-slate-500:disabled,
+.dark .group:hover .group-hover\:text-slate-500,
+.dark .text-neutral-500,
+.dark .hover\:text-neutral-500:hover,
+.dark .focus\:text-neutral-500:focus,
+.dark .focus-visible\:text-neutral-500:focus-visible,
+.dark .disabled\:text-neutral-500:disabled,
+.dark .group:hover .group-hover\:text-neutral-500,
+.dark .text-zinc-500,
+.dark .hover\:text-zinc-500:hover,
+.dark .focus\:text-zinc-500:focus,
+.dark .focus-visible\:text-zinc-500:focus-visible,
+.dark .disabled\:text-zinc-500:disabled,
+.dark .group:hover .group-hover\:text-zinc-500 { color: var(--im-mut); }
+.dark .placeholder\:text-gray-500::placeholder,
+.dark .text-gray-400,
+.dark .hover\:text-gray-400:hover,
+.dark .focus\:text-gray-400:focus,
+.dark .focus-visible\:text-gray-400:focus-visible,
+.dark .disabled\:text-gray-400:disabled,
+.dark .placeholder\:text-gray-400::placeholder,
+.dark .group:hover .group-hover\:text-gray-400,
+.dark .text-slate-400,
+.dark .hover\:text-slate-400:hover,
+.dark .focus\:text-slate-400:focus,
+.dark .focus-visible\:text-slate-400:focus-visible,
+.dark .disabled\:text-slate-400:disabled,
+.dark .placeholder\:text-slate-400::placeholder,
+.dark .group:hover .group-hover\:text-slate-400,
+.dark .text-neutral-400,
+.dark .hover\:text-neutral-400:hover,
+.dark .focus\:text-neutral-400:focus,
+.dark .focus-visible\:text-neutral-400:focus-visible,
+.dark .disabled\:text-neutral-400:disabled,
+.dark .placeholder\:text-neutral-400::placeholder,
+.dark .group:hover .group-hover\:text-neutral-400 { color: var(--im-mut2); }
+.dark .text-blue-500,
+.dark .hover\:text-blue-500:hover,
+.dark .focus\:text-blue-500:focus,
+.dark .focus-visible\:text-blue-500:focus-visible,
+.dark .disabled\:text-blue-500:disabled,
+.dark .group:hover .group-hover\:text-blue-500 { color: #5C93FF; }
+.dark .text-blue-600,
+.dark .hover\:text-blue-600:hover,
+.dark .focus\:text-blue-600:focus,
+.dark .focus-visible\:text-blue-600:focus-visible,
+.dark .disabled\:text-blue-600:disabled,
+.dark .group:hover .group-hover\:text-blue-600,
+.dark .text-indigo-600,
+.dark .hover\:text-indigo-600:hover,
+.dark .focus\:text-indigo-600:focus,
+.dark .focus-visible\:text-indigo-600:focus-visible,
+.dark .disabled\:text-indigo-600:disabled,
+.dark .group:hover .group-hover\:text-indigo-600 { color: #6FA0FF; }
+.dark .text-blue-700,
+.dark .hover\:text-blue-700:hover,
+.dark .focus\:text-blue-700:focus,
+.dark .focus-visible\:text-blue-700:focus-visible,
+.dark .disabled\:text-blue-700:disabled,
+.dark .group:hover .group-hover\:text-blue-700 { color: #8DB3FF; }
+.dark .text-blue-800,
+.dark .hover\:text-blue-800:hover,
+.dark .focus\:text-blue-800:focus,
+.dark .focus-visible\:text-blue-800:focus-visible,
+.dark .disabled\:text-blue-800:disabled,
+.dark .group:hover .group-hover\:text-blue-800 { color: #A8C4FF; }
+.dark .text-blue-900,
+.dark .hover\:text-blue-900:hover,
+.dark .focus\:text-blue-900:focus,
+.dark .focus-visible\:text-blue-900:focus-visible,
+.dark .disabled\:text-blue-900:disabled,
+.dark .group:hover .group-hover\:text-blue-900 { color: #BDD2FF; }
+.dark .text-red-500,
+.dark .hover\:text-red-500:hover,
+.dark .focus\:text-red-500:focus,
+.dark .focus-visible\:text-red-500:focus-visible,
+.dark .disabled\:text-red-500:disabled,
+.dark .group:hover .group-hover\:text-red-500 { color: #FF6B61; }
+.dark .text-red-600,
+.dark .hover\:text-red-600:hover,
+.dark .focus\:text-red-600:focus,
+.dark .focus-visible\:text-red-600:focus-visible,
+.dark .disabled\:text-red-600:disabled,
+.dark .group:hover .group-hover\:text-red-600 { color: #FF7B72; }
+.dark .text-red-700,
+.dark .hover\:text-red-700:hover,
+.dark .focus\:text-red-700:focus,
+.dark .focus-visible\:text-red-700:focus-visible,
+.dark .disabled\:text-red-700:disabled,
+.dark .group:hover .group-hover\:text-red-700 { color: #FF8F87; }
+.dark .text-red-800,
+.dark .hover\:text-red-800:hover,
+.dark .focus\:text-red-800:focus,
+.dark .focus-visible\:text-red-800:focus-visible,
+.dark .disabled\:text-red-800:disabled,
+.dark .group:hover .group-hover\:text-red-800 { color: #FFA39C; }
+.dark .text-red-900,
+.dark .hover\:text-red-900:hover,
+.dark .focus\:text-red-900:focus,
+.dark .focus-visible\:text-red-900:focus-visible,
+.dark .disabled\:text-red-900:disabled,
+.dark .group:hover .group-hover\:text-red-900 { color: #FFB7B1; }
+.dark .text-green-500,
+.dark .hover\:text-green-500:hover,
+.dark .focus\:text-green-500:focus,
+.dark .focus-visible\:text-green-500:focus-visible,
+.dark .disabled\:text-green-500:disabled,
+.dark .group:hover .group-hover\:text-green-500 { color: #3CCB7F; }
+.dark .text-green-600,
+.dark .hover\:text-green-600:hover,
+.dark .focus\:text-green-600:focus,
+.dark .focus-visible\:text-green-600:focus-visible,
+.dark .disabled\:text-green-600:disabled,
+.dark .group:hover .group-hover\:text-green-600 { color: #47D18A; }
+.dark .text-green-700,
+.dark .hover\:text-green-700:hover,
+.dark .focus\:text-green-700:focus,
+.dark .focus-visible\:text-green-700:focus-visible,
+.dark .disabled\:text-green-700:disabled,
+.dark .group:hover .group-hover\:text-green-700 { color: #5FD89A; }
+.dark .text-green-800,
+.dark .hover\:text-green-800:hover,
+.dark .focus\:text-green-800:focus,
+.dark .focus-visible\:text-green-800:focus-visible,
+.dark .disabled\:text-green-800:disabled,
+.dark .group:hover .group-hover\:text-green-800 { color: #7DDFAE; }
+.dark .text-green-900,
+.dark .hover\:text-green-900:hover,
+.dark .focus\:text-green-900:focus,
+.dark .focus-visible\:text-green-900:focus-visible,
+.dark .disabled\:text-green-900:disabled,
+.dark .group:hover .group-hover\:text-green-900 { color: #9BE6BF; }
+.dark .text-emerald-500,
+.dark .hover\:text-emerald-500:hover,
+.dark .focus\:text-emerald-500:focus,
+.dark .focus-visible\:text-emerald-500:focus-visible,
+.dark .disabled\:text-emerald-500:disabled,
+.dark .group:hover .group-hover\:text-emerald-500,
+.dark .text-emerald-600,
+.dark .hover\:text-emerald-600:hover,
+.dark .focus\:text-emerald-600:focus,
+.dark .focus-visible\:text-emerald-600:focus-visible,
+.dark .disabled\:text-emerald-600:disabled,
+.dark .group:hover .group-hover\:text-emerald-600,
+.dark .text-emerald-700,
+.dark .hover\:text-emerald-700:hover,
+.dark .focus\:text-emerald-700:focus,
+.dark .focus-visible\:text-emerald-700:focus-visible,
+.dark .disabled\:text-emerald-700:disabled,
+.dark .group:hover .group-hover\:text-emerald-700 { color: #34D399; }
+.dark .text-amber-500,
+.dark .hover\:text-amber-500:hover,
+.dark .focus\:text-amber-500:focus,
+.dark .focus-visible\:text-amber-500:focus-visible,
+.dark .disabled\:text-amber-500:disabled,
+.dark .group:hover .group-hover\:text-amber-500,
+.dark .text-amber-600,
+.dark .hover\:text-amber-600:hover,
+.dark .focus\:text-amber-600:focus,
+.dark .focus-visible\:text-amber-600:focus-visible,
+.dark .disabled\:text-amber-600:disabled,
+.dark .group:hover .group-hover\:text-amber-600,
+.dark .text-yellow-600,
+.dark .hover\:text-yellow-600:hover,
+.dark .focus\:text-yellow-600:focus,
+.dark .focus-visible\:text-yellow-600:focus-visible,
+.dark .disabled\:text-yellow-600:disabled,
+.dark .group:hover .group-hover\:text-yellow-600,
+.dark .text-orange-600,
+.dark .hover\:text-orange-600:hover,
+.dark .focus\:text-orange-600:focus,
+.dark .focus-visible\:text-orange-600:focus-visible,
+.dark .disabled\:text-orange-600:disabled,
+.dark .group:hover .group-hover\:text-orange-600 { color: #FDB022; }
+.dark .text-amber-700,
+.dark .hover\:text-amber-700:hover,
+.dark .focus\:text-amber-700:focus,
+.dark .focus-visible\:text-amber-700:focus-visible,
+.dark .disabled\:text-amber-700:disabled,
+.dark .group:hover .group-hover\:text-amber-700,
+.dark .text-amber-800,
+.dark .hover\:text-amber-800:hover,
+.dark .focus\:text-amber-800:focus,
+.dark .focus-visible\:text-amber-800:focus-visible,
+.dark .disabled\:text-amber-800:disabled,
+.dark .group:hover .group-hover\:text-amber-800,
+.dark .text-yellow-700,
+.dark .hover\:text-yellow-700:hover,
+.dark .focus\:text-yellow-700:focus,
+.dark .focus-visible\:text-yellow-700:focus-visible,
+.dark .disabled\:text-yellow-700:disabled,
+.dark .group:hover .group-hover\:text-yellow-700,
+.dark .text-yellow-800,
+.dark .hover\:text-yellow-800:hover,
+.dark .focus\:text-yellow-800:focus,
+.dark .focus-visible\:text-yellow-800:focus-visible,
+.dark .disabled\:text-yellow-800:disabled,
+.dark .group:hover .group-hover\:text-yellow-800 { color: #FEC84B; }
+.dark .text-orange-700,
+.dark .hover\:text-orange-700:hover,
+.dark .focus\:text-orange-700:focus,
+.dark .focus-visible\:text-orange-700:focus-visible,
+.dark .disabled\:text-orange-700:disabled,
+.dark .group:hover .group-hover\:text-orange-700 { color: #FDA45C; }
+.dark .text-orange-800,
+.dark .hover\:text-orange-800:hover,
+.dark .focus\:text-orange-800:focus,
+.dark .focus-visible\:text-orange-800:focus-visible,
+.dark .disabled\:text-orange-800:disabled,
+.dark .group:hover .group-hover\:text-orange-800 { color: #FEB273; }
+.dark .text-purple-600,
+.dark .hover\:text-purple-600:hover,
+.dark .focus\:text-purple-600:focus,
+.dark .focus-visible\:text-purple-600:focus-visible,
+.dark .disabled\:text-purple-600:disabled,
+.dark .group:hover .group-hover\:text-purple-600,
+.dark .text-purple-700,
+.dark .hover\:text-purple-700:hover,
+.dark .focus\:text-purple-700:focus,
+.dark .focus-visible\:text-purple-700:focus-visible,
+.dark .disabled\:text-purple-700:disabled,
+.dark .group:hover .group-hover\:text-purple-700 { color: #B79BFF; }
+.dark .border-gray-100,
+.dark .hover\:border-gray-100:hover,
+.dark .focus\:border-gray-100:focus,
+.dark .focus-visible\:border-gray-100:focus-visible,
+.dark .disabled\:border-gray-100:disabled,
+.dark .border-slate-100,
+.dark .hover\:border-slate-100:hover,
+.dark .focus\:border-slate-100:focus,
+.dark .focus-visible\:border-slate-100:focus-visible,
+.dark .disabled\:border-slate-100:disabled,
+.dark .border-gray-200,
+.dark .hover\:border-gray-200:hover,
+.dark .focus\:border-gray-200:focus,
+.dark .focus-visible\:border-gray-200:focus-visible,
+.dark .disabled\:border-gray-200:disabled,
+.dark .border-slate-200,
+.dark .hover\:border-slate-200:hover,
+.dark .focus\:border-slate-200:focus,
+.dark .focus-visible\:border-slate-200:focus-visible,
+.dark .disabled\:border-slate-200:disabled,
+.dark .border-neutral-200,
+.dark .hover\:border-neutral-200:hover,
+.dark .focus\:border-neutral-200:focus,
+.dark .focus-visible\:border-neutral-200:focus-visible,
+.dark .disabled\:border-neutral-200:disabled,
+.dark .divide-gray-100 > :not([hidden]) ~ :not([hidden]),
+.dark .divide-gray-200 > :not([hidden]) ~ :not([hidden]) { border-color: var(--im-line); }
+.dark .border-gray-300,
+.dark .hover\:border-gray-300:hover,
+.dark .focus\:border-gray-300:focus,
+.dark .focus-visible\:border-gray-300:focus-visible,
+.dark .disabled\:border-gray-300:disabled,
+.dark .border-slate-300,
+.dark .hover\:border-slate-300:hover,
+.dark .focus\:border-slate-300:focus,
+.dark .focus-visible\:border-slate-300:focus-visible,
+.dark .disabled\:border-slate-300:disabled,
+.dark .border-neutral-300,
+.dark .hover\:border-neutral-300:hover,
+.dark .focus\:border-neutral-300:focus,
+.dark .focus-visible\:border-neutral-300:focus-visible,
+.dark .disabled\:border-neutral-300:disabled { border-color: var(--im-line2); }
+.dark .border-white,
+.dark .hover\:border-white:hover,
+.dark .focus\:border-white:focus,
+.dark .focus-visible\:border-white:focus-visible,
+.dark .disabled\:border-white:disabled { border-color: var(--im-sheet); }
+.dark .border-blue-100,
+.dark .hover\:border-blue-100:hover,
+.dark .focus\:border-blue-100:focus,
+.dark .focus-visible\:border-blue-100:focus-visible,
+.dark .disabled\:border-blue-100:disabled,
+.dark .border-blue-200,
+.dark .hover\:border-blue-200:hover,
+.dark .focus\:border-blue-200:focus,
+.dark .focus-visible\:border-blue-200:focus-visible,
+.dark .disabled\:border-blue-200:disabled { border-color: rgba(64, 128, 255, .35); }
+.dark .border-red-100,
+.dark .hover\:border-red-100:hover,
+.dark .focus\:border-red-100:focus,
+.dark .focus-visible\:border-red-100:focus-visible,
+.dark .disabled\:border-red-100:disabled,
+.dark .border-red-200,
+.dark .hover\:border-red-200:hover,
+.dark .focus\:border-red-200:focus,
+.dark .focus-visible\:border-red-200:focus-visible,
+.dark .disabled\:border-red-200:disabled,
+.dark .border-red-300,
+.dark .hover\:border-red-300:hover,
+.dark .focus\:border-red-300:focus,
+.dark .focus-visible\:border-red-300:focus-visible,
+.dark .disabled\:border-red-300:disabled { border-color: rgba(240, 68, 56, .35); }
+.dark .border-green-100,
+.dark .hover\:border-green-100:hover,
+.dark .focus\:border-green-100:focus,
+.dark .focus-visible\:border-green-100:focus-visible,
+.dark .disabled\:border-green-100:disabled,
+.dark .border-green-200,
+.dark .hover\:border-green-200:hover,
+.dark .focus\:border-green-200:focus,
+.dark .focus-visible\:border-green-200:focus-visible,
+.dark .disabled\:border-green-200:disabled { border-color: rgba(23, 178, 106, .35); }
+.dark .border-yellow-200,
+.dark .hover\:border-yellow-200:hover,
+.dark .focus\:border-yellow-200:focus,
+.dark .focus-visible\:border-yellow-200:focus-visible,
+.dark .disabled\:border-yellow-200:disabled,
+.dark .border-amber-200,
+.dark .hover\:border-amber-200:hover,
+.dark .focus\:border-amber-200:focus,
+.dark .focus-visible\:border-amber-200:focus-visible,
+.dark .disabled\:border-amber-200:disabled,
+.dark .border-orange-200,
+.dark .hover\:border-orange-200:hover,
+.dark .focus\:border-orange-200:focus,
+.dark .focus-visible\:border-orange-200:focus-visible,
+.dark .disabled\:border-orange-200:disabled { border-color: rgba(247, 144, 9, .35); }
+.dark .ring-white { --tw-ring-color: var(--im-sheet); }
+.dark .ring-gray-200 { --tw-ring-color: var(--im-line); }
+/* Составной вариант (disabled + hover) - «Начать запись» без устройства. */
+.dark .disabled\:hover\:bg-white:hover:disabled { background-color: var(--im-sheet); }

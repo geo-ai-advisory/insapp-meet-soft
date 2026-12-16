@@ -85,7 +85,7 @@ export function IdentityGate({ onDone }: IdentityGateProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-gradient-to-br from-blue-50 via-white to-purple-50">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-gradient-to-br from-blue-50 via-white to-purple-50 dark:bg-none dark:bg-background">
       <div className="w-full max-w-md mx-auto px-8">
         {/* Logo */}
         <div className="flex flex-col items-center mb-8">

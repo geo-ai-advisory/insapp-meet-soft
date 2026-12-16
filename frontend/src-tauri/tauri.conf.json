@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Insapp-meet",
-  "version": "0.4.16",
+  "version": "0.4.17",
   "identifier": "tech.insap.meet",
   "build": {
     "frontendDist": "../out",
@@ -66,6 +66,7 @@
             "core:menu:default",
             "core:tray:default",
             "core:window:allow-set-title",
+          "core:window:allow-set-theme",
             "core:window:allow-close",
             "core:window:allow-start-dragging",
             "core:window:allow-set-focus",

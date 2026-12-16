@@ -9,6 +9,7 @@ import { Loader2, X, CheckCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
 import '@xterm/xterm/css/xterm.css';
 import type { SummaryReadiness } from '@/hooks/useSummaryJobs';
+import { currentTheme } from '@/lib/theme';
 
 /**
  * Вход в Claude для фоновых резюме.
@@ -45,7 +46,10 @@ export function ClaudeLoginDialog() {
       fontSize: 12,
       convertEol: true,
       cursorBlink: true,
-      theme: { background: '#f5f5f7', foreground: '#1d1d1f', cursor: '#1d1d1f' },
+      // Цвета терминала - под тему приложения в момент открытия окна.
+      theme: currentTheme() === 'dark'
+        ? { background: '#11151C', foreground: '#E8EBF0', cursor: '#E8EBF0' }
+        : { background: '#f5f5f7', foreground: '#1d1d1f', cursor: '#1d1d1f' },
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -121,7 +125,7 @@ export function ClaudeLoginDialog() {
           {problem ? (
             <p className="text-[13px] text-red-600">{problem}</p>
           ) : (
-            <div ref={boxRef} className="h-[220px] overflow-hidden rounded-lg border border-border bg-[#f5f5f7] p-2" />
+            <div ref={boxRef} className="h-[220px] overflow-hidden rounded-lg border border-border bg-[#f5f5f7] p-2 dark:bg-[#11151C]" />
           )}
         </div>
         <div className="flex items-center justify-between border-t border-border px-5 py-3.5 text-[12.5px]">

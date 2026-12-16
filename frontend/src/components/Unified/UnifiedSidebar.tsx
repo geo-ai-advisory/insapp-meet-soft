@@ -268,7 +268,7 @@ function AutoSummaryRow() {
       >
         <span
           className={`grid h-[18px] w-[18px] flex-none place-items-center rounded-[5px] border-2 text-white transition-colors ${
-            a.on ? (a.warn ? 'border-[#B54708] bg-[#B54708]' : 'border-im-acc bg-im-acc') : 'border-im-mutbg bg-transparent'
+            a.on ? (a.warn ? 'border-[var(--im-warn-strong)] bg-[var(--im-warn-strong)]' : 'border-im-acc bg-im-acc') : 'border-im-mutbg bg-transparent'
           } ${!a.canToggle && !a.on && !a.action ? 'opacity-50' : ''}`}
         >
           {a.saving ? <Loader2 className="h-3 w-3 animate-spin" /> : a.on ? <Check className="h-3.5 w-3.5" strokeWidth={2.5} /> : null}
@@ -276,7 +276,7 @@ function AutoSummaryRow() {
         Авто-резюме после встречи
       </button>
       {a.warn && a.action && (
-        <p className="-mt-1 pl-[34px] text-[12px] leading-4 text-[#B54708]">
+        <p className="-mt-1 pl-[34px] text-[12px] leading-4 text-[var(--im-warn-strong)]">
           Вход в Claude истёк ·{' '}
           <button type="button" onClick={a.action.run} className="font-semibold underline-offset-2 hover:underline" title={a.action.label}>Войти</button>
         </p>

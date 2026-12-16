@@ -114,7 +114,7 @@ function MicPermissionNote() {
   }, [checkPermissions]);
   if (isLinux || isChecking || hasMicrophone) return null;
   return (
-    <div className="mb-2 rounded-[18px] bg-[#FFF6E5] px-3.5 py-2.5 text-[12.5px] leading-[17px] text-[#93370D]">
+    <div className="mb-2 rounded-[18px] bg-[var(--im-warn-bg)] px-3.5 py-2.5 text-[12.5px] leading-[17px] text-[var(--im-warn-text)]">
       <b className="font-semibold">Нет доступа к микрофону.</b> Разрешите его в системных настройках.
       <div className="mt-1.5 flex gap-3 font-semibold">
         <button

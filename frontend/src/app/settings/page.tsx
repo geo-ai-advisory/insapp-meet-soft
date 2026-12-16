@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Settings2, Mic, MicOff, Database as DatabaseIcon, SparkleIcon, FlaskConical, Cloud, UserRound, LogOut, Users } from 'lucide-react';
+import { ArrowLeft, Settings2, Mic, MicOff, Database as DatabaseIcon, SparkleIcon, FlaskConical, Cloud, UserRound, LogOut, Users, SunMoon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { TranscriptSettings } from '@/components/TranscriptSettings';
@@ -12,6 +12,7 @@ import { InsappServerSettings } from '@/components/InsappServerSettings';
 import { AiSummarySettings } from '@/components/AiSummarySettings';
 import { MicIgnoredAppsSettings } from '@/components/MicIgnoredAppsSettings';
 import { VoiceProfilesSettings } from '@/components/VoiceProfilesSettings';
+import { ThemeSettings } from '@/components/ThemeSettings';
 import { useConfig } from '@/contexts/ConfigContext';
 
 /**
@@ -148,6 +149,10 @@ export default function SettingsPage() {
       <div className="custom-scrollbar flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl space-y-4 px-8 py-6">
           <AccountSection />
+
+          <SettingsSection icon={SunMoon} title="Оформление" description="Светлая, тёмная или как в системе">
+            <ThemeSettings />
+          </SettingsSection>
 
           <SettingsSection icon={Cloud} title="Сервер Insapp" description="Куда отправляются записи и резюме">
             <InsappServerSettings />

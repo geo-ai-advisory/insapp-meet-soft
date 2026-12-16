@@ -93,7 +93,7 @@ function highlightText(text: string, query?: string) {
     const parts = text.split(new RegExp(`(${esc})`, 'gi'));
     return parts.map((part, i) =>
         part.toLowerCase() === q.toLowerCase()
-            ? <mark key={i} className="rounded-[3px] bg-[#FFE8A3] px-px text-inherit">{part}</mark>
+            ? <mark key={i} className="rounded-[3px] bg-[var(--im-mark)] px-px text-inherit">{part}</mark>
             : part
     );
 }
@@ -583,15 +583,15 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                                 {isPaused ? 'Нажмите «Продолжить», чтобы возобновить запись' : 'Говорите - расшифровка появится здесь в реальном времени'}
                             </p>
                             {showMicHint && !isPaused && (
-                                <div className="mt-5 max-w-sm rounded-[18px] bg-[#FFF6E5] px-4 py-3 text-left">
-                                    <p className="text-[12.5px] font-semibold text-[#93370D]">Не слышу звук с микрофона</p>
-                                    <p className="mt-1 text-[12px] leading-relaxed text-[#93370D]/80">
+                                <div className="mt-5 max-w-sm rounded-[18px] bg-[var(--im-warn-bg)] px-4 py-3 text-left">
+                                    <p className="text-[12.5px] font-semibold text-[var(--im-warn-text)]">Не слышу звук с микрофона</p>
+                                    <p className="mt-1 text-[12px] leading-relaxed text-[var(--im-warn-text)] opacity-80">
                                         Похоже, у приложения нет доступа к микрофону. После обновления системе иногда нужно разрешить его заново.
                                     </p>
                                     <button
                                         type="button"
                                         onClick={() => { import('@tauri-apps/api/core').then(({ invoke }) => invoke('open_microphone_settings').catch(() => {})); }}
-                                        className="mt-2 text-[12.5px] font-semibold text-[#93370D] underline underline-offset-2 hover:opacity-80"
+                                        className="mt-2 text-[12.5px] font-semibold text-[var(--im-warn-text)] underline underline-offset-2 hover:opacity-80"
                                     >
                                         Открыть настройки микрофона
                                     </button>

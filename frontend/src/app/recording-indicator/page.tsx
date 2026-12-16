@@ -35,6 +35,7 @@ export default function RecordingIndicatorPage() {
     const styleEl = document.createElement("style");
     styleEl.textContent = `
       html, body { background: transparent !important; margin: 0; padding: 0; overflow: hidden; height: 100vh; width: 100vw; }
+      html { color-scheme: light !important; } /* окно прозрачное: тёмная схема браузера не должна залить фон */
       #__next, body > div { background: transparent !important; height: 100vh; }
     `;
     document.head.appendChild(styleEl);
@@ -118,7 +119,7 @@ export default function RecordingIndicatorPage() {
           title="Остановить запись"
           className="mt-2 grid h-[38px] w-[38px] place-items-center rounded-full bg-im-rec text-white shadow-[0_3px_8px_rgba(205,35,20,.35),inset_0_1px_0_rgba(255,255,255,.25)] transition-[transform,background] duration-200 hover:scale-[1.04] hover:bg-im-rec-h active:scale-95"
         >
-          <span className="block h-3.5 w-3.5 rounded-[3px] bg-white" />
+          <span className="block h-3.5 w-3.5 rounded-[3px] bg-[#fff]" />
         </button>
       </div>
     </div>

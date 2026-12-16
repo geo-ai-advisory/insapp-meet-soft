@@ -28,6 +28,7 @@ export default function MeetingPopupPage() {
     const styleEl = document.createElement("style");
     styleEl.textContent = `
       html, body { background: transparent !important; margin: 0; padding: 0; overflow: hidden; height: 100vh; width: 100vw; }
+      html { color-scheme: light !important; } /* окно прозрачное: тёмная схема браузера не должна залить фон */
       #__next, body > div { background: transparent !important; }
     `;
     document.head.appendChild(styleEl);
@@ -115,7 +116,7 @@ export default function MeetingPopupPage() {
             onClick={handleRecord}
             className="inline-flex h-8 flex-1 items-center justify-center gap-2 rounded-2xl bg-im-rec text-[13px] font-semibold text-white shadow-[0_2px_6px_rgba(205,35,20,.28)] transition-[background,border-radius] duration-200 hover:bg-im-rec-h active:rounded-xl"
           >
-            <span className="h-2 w-2 rounded-full bg-white" />
+            <span className="h-2 w-2 rounded-full bg-[#fff]" />
             Записать
           </button>
           <button
